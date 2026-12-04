@@ -481,3 +481,19 @@ body.has-lanes .cam-chip { top: calc(var(--safe-t) + 178px); }
   body.has-lanes .cam-chip { top: 24px; }
   .nav-attr { bottom: 8px; }
 }
+
+/* ---------- Ara durak, yol üstü, park, özet ---------- */
+.pin-stop path { fill: #f59e0b; }
+.dot.stop { background: #f59e0b; box-shadow: 0 0 0 3px rgba(245,158,11,.25); }
+.stop-row input { color: var(--text); }
+.stop-row .rm { width: 30px; height: 30px; border-radius: 8px; color: var(--muted); display: grid; place-items: center; flex: none; }
+.stop-row .rm:hover { color: var(--danger); background: var(--card-h); }
+.stop-tools { display: flex; justify-content: space-between; margin: 8px 4px 0; }
+.along-cats { display: flex; gap: 8px; overflow-x: auto; margin: 10px 0; scrollbar-width: none; }
+.along-cats .chip { box-shadow: none; }
+.along-list li .li-side .btn { height: 34px; padding: 0 10px; font-size: 13px; }
+.trip-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0; }
+.trip-grid div { background: var(--card); border-radius: 14px; padding: 12px; }
+.trip-grid b { display: block; font-size: 22px; font-weight: 800; }
+.trip-grid small { color: var(--muted); font-size: 12px; }
+.trip-head { text-align: center; font-size: 40px; }

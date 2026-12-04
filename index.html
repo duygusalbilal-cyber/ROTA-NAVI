@@ -14,7 +14,7 @@
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" crossorigin="anonymous" />
-  <link rel="stylesheet" href="css/style.css?v=160" />
+  <link rel="stylesheet" href="css/style.css?v=170" />
 </head>
 <body>
   <div id="map" aria-label="Harita"></div>
@@ -87,6 +87,8 @@
           <button class="tool" id="tMeasure"><span>📏</span>Mesafe ölç</button>
           <button class="tool" id="tOffline"><span>⬇️</span>Bu alanı çevrimdışı kaydet</button>
           <button class="tool" id="tFuelCalc"><span>💰</span>Yakıt maliyeti</button>
+          <button class="tool" id="tParking"><span>🚗</span>Arabam nerede?</button>
+          <button class="tool" id="tSavePark"><span>🅿️</span>Buraya park ettim</button>
         </div>
         <p class="hint">İpucu: Haritada bir noktaya basılı tutun — oraya rota, başlangıç veya bildirim ekleyin.</p>
       </section>
@@ -123,11 +125,14 @@
           <button class="icon-btn" data-back aria-label="Geri"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           <div class="od">
             <div class="od-row"><span class="dot start"></span><input id="fromInput" placeholder="Başlangıç (Konumum)" autocomplete="off" /></div>
+            <div id="stopRows"></div>
+            <div class="od-row" id="stopAddRow" hidden><span class="dot stop"></span><input id="stopInput" placeholder="Ara durak arayın" autocomplete="off" /></div>
             <div class="od-row"><span class="dot end"></span><input id="toInput" placeholder="Varış noktası" autocomplete="off" /></div>
             <div class="suggest inline" id="odSuggest" hidden></div>
           </div>
           <button class="icon-btn" id="btnSwap" aria-label="Yer değiştir"><svg viewBox="0 0 24 24"><path d="M7 4v15M3.5 15.5 7 19l3.5-3.5M17 20V5M13.5 8.5 17 5l3.5 3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         </div>
+        <div class="stop-tools"><button class="link" id="btnAddStop">＋ Durak ekle</button><button class="link" id="btnAlong" hidden>⛽ Yol üstünde ara</button></div>
         <div class="modes" id="modes"></div>
         <details class="opts" id="routeOpts">
           <summary>Rota seçenekleri</summary>
@@ -246,6 +251,7 @@
 
     <div class="nav-side">
       <button class="fab glass" id="navMute" aria-label="Ses"><span id="muteIco">🔊</span></button>
+      <button class="fab glass" id="navAlong" aria-label="Yol üstünde ara" title="Yol üstünde ara">⛽</button>
       <button class="fab glass" id="navReport" aria-label="Bildir">⚠️</button>
       <button class="fab glass" id="navRotate" aria-label="Harita yönü" title="Yön yukarı / Kuzey yukarı"><span id="rotIco">🧭</span></button>
       <button class="fab glass" id="navRecenter" aria-label="Ortala" hidden>
@@ -285,7 +291,7 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" crossorigin="anonymous"></script>
-  <script type="module" src="js/app.js?v=160"></script>
+  <script type="module" src="js/app.js?v=170"></script>
   <noscript>ROTA NAVİ için JavaScript gerekli.</noscript>
 </body>
 </html>

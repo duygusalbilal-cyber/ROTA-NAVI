@@ -1,5 +1,5 @@
 // ROTA NAVİ — Service Worker: uygulama kabuğu + görüntülenen harita karoları çevrimdışı
-const VERSION = 'rotanavi-v1.6.0';
+const VERSION = 'rotanavi-v1.7.0';
 const SHELL = `${VERSION}-shell`;
 const TILES = 'rotanavi-tiles';
 const MAX_TILES = 3000;

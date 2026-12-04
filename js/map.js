@@ -104,7 +104,7 @@ export function updateUserMarker(lat, lon, accuracy, heading, nav = false) {
 }
 
 export function pinIcon(kind) {
-  const cls = { start: 'pin-start', end: 'pin-end', pick: 'pin-pick' }[kind] || 'pin-pick';
+  const cls = { start: 'pin-start', end: 'pin-end', pick: 'pin-pick', stop: 'pin-stop' }[kind] || 'pin-pick';
   return L.divIcon({
     className: 'pin ' + cls,
     html: `<svg viewBox="0 0 32 42" width="32" height="42"><path d="M16 0C7.2 0 0 7 0 15.7 0 27.5 16 42 16 42s16-14.5 16-26.3C32 7 24.8 0 16 0z"/><circle cx="16" cy="15.5" r="6.2" fill="#fff"/></svg>`,

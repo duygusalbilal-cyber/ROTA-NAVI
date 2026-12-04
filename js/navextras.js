@@ -118,3 +118,43 @@ export const mapRotation = {
   },
   heading: () => (lastHeading == null ? 0 : lastHeading),
 };
+
+/* ------------------------------------------------------------------ YOL ÜSTÜ YERLER */
+// Rotanın önümüzdeki kısmında (koridor ~250 m) kategoriye uyan yerler
+export async function poisAlongRoute(route, cat, fromAlong = 0, ahead = 40000) {
+  const c = route.coords, cum = route.cum;
+  const pts = [];
+  let next = fromAlong;
+  for (let i = 0; i < c.length; i++) {
+    if (cum[i] < fromAlong) continue;
+    if (cum[i] > fromAlong + ahead) break;
+    if (cum[i] >= next) { pts.push(c[i]); next = cum[i] + 400; }
+  }
+  if (pts.length < 2) return [];
+  const line = pts.map((p) => `${p[0].toFixed(5)},${p[1].toFixed(5)}`).join(',');
+  const q = `[out:json][timeout:25];(${cat.q.map((x) => `${x}(around:250,${line});`).join('')});out center tags 80;`;
+  const d = await overpass(q, 25000);
+  const out = [];
+  for (const el of d.elements || []) {
+    const la = el.lat ?? el.center?.lat, lo = el.lon ?? el.center?.lon;
+    if (la == null) continue;
+    const p = [la, lo];
+    let best = { d: Infinity, along: 0 };
+    for (let i = 0; i < c.length - 1; i++) {
+      if (cum[i] < fromAlong - 200 || cum[i] > fromAlong + ahead + 500) continue;
+      if (Math.abs(c[i][0] - la) > 0.006 || Math.abs(c[i][1] - lo) > 0.008) continue;
+      const s = nearestOnSegment(p, c[i], c[i + 1]);
+      const dd = haversine(p, s.point);
+      if (dd < best.d) best = { d: dd, along: cum[i] + haversine(c[i], s.point) };
+    }
+    if (best.d > 300 || best.along < fromAlong) continue;
+    const t = el.tags || {};
+    out.push({
+      id: `${el.type}/${el.id}`, lat: la, lon: lo, emoji: cat.emoji, cat: cat.id,
+      name: t.name || t.brand || t.operator || cat.label, brand: t.brand || '',
+      ahead: best.along - fromAlong, off: best.d,
+      hours: t.opening_hours || '',
+    });
+  }
+  return out.sort((a, b) => a.ahead - b.ahead).slice(0, 40);
+}

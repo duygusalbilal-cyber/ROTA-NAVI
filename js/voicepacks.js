@@ -139,6 +139,9 @@ export function phrase(kind, ctx = {}) {
 }
 
 function turnText(P, step, d, then) {
+  if (step.maneuver?.type === 'arrive' && step.via) {
+    return d > 60 ? `${cap(dist(d))} ara durağımız var.` : 'Ara durağa geldik!';
+  }
   if (step.maneuver?.type === 'arrive') {
     return d > 60 ? P.soon(dist(d)) : pick('ar', P.arrive);
   }

@@ -9,7 +9,8 @@ import { getRoutes, MODES, transitLink } from './routing.js';
 import { instructionText, maneuverIcon } from './instructions.js';
 import { voiceNav, turkishVoices } from './voice.js';
 import { PACKS, phrase } from './voicepacks.js';
-import { lanesHTML, camerasOnRoute, mapRotation } from './navextras.js';
+import { lanesHTML, camerasOnRoute, mapRotation, poisAlongRoute } from './navextras.js';
+import { nearestOnSegment } from './util.js';
 import { POI_CATS, findPOIs } from './poi.js';
 import { Navigator } from './nav.js';
 import { auth } from './auth.js';
@@ -33,11 +34,14 @@ const S = {
   poiCat: null,
   trafficOn: false,
   followMe: true,
+  stops: [],
+  trip: null,
   interactAt: 0,
 };
 
 let map, placeMarker, fromMarker, toMarker;
-let routeLayers = [], turnLayer, poiLayer, reportLayer, camLayer, navTrail;
+let routeLayers = [], turnLayer, poiLayer, reportLayer, camLayer, parkLayer, navTrail;
+let stopMarkers = [];
 let navigator_;
 let wakeLock = null;
 
@@ -60,6 +64,7 @@ async function boot() {
   poiLayer = L.layerGroup().addTo(map);
   reportLayer = L.layerGroup().addTo(map);
   camLayer = L.layerGroup().addTo(map);
+  parkLayer = L.layerGroup().addTo(map);
   voiceNav.init();
 
   setupSheet();
@@ -79,6 +84,7 @@ async function boot() {
   renderRecents(); renderQuick();
 
   navigator_ = new Navigator({
+    onVia: onViaReached,
     onUpdate: onNavUpdate,
     onReroute: doReroute,
     onArrive: onArrive,
@@ -314,7 +320,7 @@ function setupSearch() {
     }
   });
 
-  for (const which of ['from', 'to']) {
+  for (const which of ['from', 'to', 'stop']) {
     const el = $(`#${which}Input`);
     el.addEventListener('focus', () => { activeInput = which; el.select(); showQuickSuggest(which); });
     el.addEventListener('input', () => {
@@ -384,7 +390,7 @@ function chooseSuggestion(target, it) {
   if (it.special === 'pick') {
     S.pickFor = target;
     setSheet('peek');
-    toast(target === 'from' ? 'Başlangıç için haritaya dokunun' : 'Varış için haritaya dokunun');
+    toast(target === 'from' ? 'Başlangıç için haritaya dokunun' : target === 'stop' ? 'Ara durak için haritaya dokunun' : 'Varış için haritaya dokunun');
     return;
   }
   const p = it.special === 'me' ? null : { name: it.name, lat: it.lat, lon: it.lon, addr: it.addr || '' };
@@ -393,6 +399,7 @@ function chooseSuggestion(target, it) {
 }
 
 function setEndpoint(which, p) {
+  if (which === 'stop') { if (p) addStop(p); return; }
   S[which] = p;
   $(`#${which}Input`).value = p ? p.name : (which === 'from' ? 'Konumum' : '');
   computeRoutes();
@@ -679,6 +686,7 @@ async function computeRoutes() {
   const status = $('#routeStatus');
   $('#routeList').innerHTML = '';
   $('#routeActions').hidden = true;
+  $('#btnAlong').hidden = true;
   $('#stepsBox').hidden = true;
   clearRouteLayers();
   if (!to) { status.textContent = 'Varış noktası seçin.'; status.className = 'route-status'; return false; }
@@ -702,7 +710,7 @@ async function computeRoutes() {
   status.className = 'route-status';
   const st = store.settings();
   try {
-    const { routes, excludeIgnored } = await getRoutes(from, to, mode, st);
+    const { routes, excludeIgnored } = await getRoutes(from, to, mode, { ...st, via: S.stops });
     if (id !== routeReq) return false;
     S.routes = routes;
     S.sel = 0;
@@ -711,6 +719,7 @@ async function computeRoutes() {
     drawRoutes();
     renderRouteList();
     $('#routeActions').hidden = false;
+    $('#btnAlong').hidden = false;
     return true;
   } catch (e) {
     if (id !== routeReq) return false;
@@ -727,6 +736,157 @@ function drawEndpoints(from, to) {
   if (placeMarker) { map.removeLayer(placeMarker); placeMarker = null; }
   fromMarker = from.mine && !S.from ? null : L.marker([from.lat, from.lon], { icon: pinIcon('start') }).addTo(map);
   toMarker = L.marker([to.lat, to.lon], { icon: pinIcon('end') }).addTo(map);
+  drawStopMarkers();
+}
+function drawStopMarkers() {
+  stopMarkers.forEach((m) => map.removeLayer(m));
+  stopMarkers = S.stops.map((p, i) => L.marker([p.lat, p.lon], { icon: pinIcon('stop') }).bindTooltip(`${i + 1}. durak: ${p.name}`).addTo(map));
+}
+
+// ------------------------------------------------------------------ ara duraklar
+function renderStops() {
+  $('#stopRows').innerHTML = S.stops.map((p, i) => `<div class="od-row stop-row"><span class="dot stop"></span><input value="${esc(p.name)}" readonly aria-label="${i + 1}. ara durak" /><button class="rm" data-rm="${i}" aria-label="Durağı kaldır">✕</button></div>`).join('');
+  $$('#stopRows [data-rm]').forEach((b) => b.addEventListener('click', () => {
+    S.stops.splice(+b.dataset.rm, 1);
+    renderStops();
+    computeRoutes();
+  }));
+  $('#btnAddStop').hidden = S.stops.length >= 5;
+}
+// Durakları seçili rota üzerindeki sırasına göre diz
+function alongOf(route, p) {
+  let best = { d: Infinity, a: Infinity };
+  for (let i = 0; i < route.coords.length - 1; i++) {
+    const s = nearestOnSegment([p.lat, p.lon], route.coords[i], route.coords[i + 1]);
+    const d = haversine([p.lat, p.lon], s.point);
+    if (d < best.d) best = { d, a: route.cum[i] };
+  }
+  return best.a;
+}
+function addStop(p) {
+  S.stops.push({ name: p.name, lat: p.lat, lon: p.lon, addr: p.addr || '' });
+  const r = S.routes[S.sel] || navigator_?.route;
+  if (r && S.stops.length > 1) S.stops.sort((a, b) => alongOf(r, a) - alongOf(r, b));
+  $('#stopAddRow').hidden = true;
+  $('#stopInput').value = '';
+  renderStops();
+  if (S.navigating) rerouteWithStops();
+  else computeRoutes();
+}
+async function rerouteWithStops() {
+  const l = S.sim ? null : geo.last();
+  const r0 = navigator_.route;
+  const here = l ? { lat: l.lat, lon: l.lon } : (() => { const i = navigator_.segIdx || 0; return { lat: r0.coords[i][0], lon: r0.coords[i][1] }; })();
+  try {
+    const { routes } = await getRoutes(here, S.to, store.settings().mode, { ...store.settings(), noAlternatives: true, via: S.stops, bearing: l?.heading });
+    if (!S.navigating) return;
+    S.routes = [routes[0]]; S.sel = 0;
+    drawRoutes(); drawStopMarkers();
+    navigator_.replaceRoute(routes[0]);
+    loadCameras(routes[0]);
+    voiceNav.say(store.settings().voicePack === 'sapsik' ? 'Tamam tatlım, durağı ekledim. Rota güncellendi.' : 'Ara durak eklendi. Rota güncellendi.', { priority: true });
+    toast('Ara durak eklendi', 'ok');
+  } catch (e) {
+    S.stops.shift();
+    toast('Durak eklenemedi: ' + e.message, 'err');
+  }
+}
+function onViaReached(step) {
+  const i = step.viaIndex ?? 0;
+  const p = S.stops[0];
+  S.stops.shift();
+  drawStopMarkers(); renderStops();
+  toast(`📍 Ara durak: ${p?.name || step.viaName}`, 'ok', 4000);
+}
+
+// ------------------------------------------------------------------ yol üstünde ara
+const ALONG_CATS = ['fuel', 'charging', 'restaurant', 'cafe', 'pharmacy', 'parking', 'market', 'atm'];
+function openAlong() {
+  const nav = S.navigating;
+  const route = nav ? navigator_.route : S.routes[S.sel];
+  if (!route) return toast('Önce bir rota hesaplayın', 'err');
+  const fromAlong = nav ? navigator_.along : 0;
+  openModal(`<h2>Yol üstünde ara</h2><p class="muted small">Rotanızın önümüzdeki 40 km’sinde, yoldan en fazla ~300 m sapmayla</p>
+    <div class="along-cats">${ALONG_CATS.map((id) => { const c = POI_CATS.find((x) => x.id === id); return `<button class="chip" data-c="${id}">${c.emoji} ${c.label}</button>`; }).join('')}</div>
+    <ul class="list along-list" id="alongList"><li class="empty">Bir kategori seçin</li></ul>`);
+  const load = async (id) => {
+    $$('.along-cats .chip').forEach((b) => b.classList.toggle('active', b.dataset.c === id));
+    const list = $('#alongList');
+    list.innerHTML = '<li class="empty">Aranıyor…</li>';
+    try {
+      const items = await poisAlongRoute(route, POI_CATS.find((x) => x.id === id), fromAlong, 40000);
+      if (!$('#alongList')) return;
+      list.innerHTML = items.length ? items.map((p, i) => `<li data-i="${i}"><span class="li-ico">${p.emoji}</span>
+        <span class="li-main"><div class="li-name">${esc(p.name)}</div><div class="li-sub">${fmtDist(p.ahead)} ileride · yoldan ${fmtDist(p.off)}${p.hours ? ' · ' + esc(p.hours) : ''}</div></span>
+        <span class="li-side"><button class="btn primary" data-add="${i}">Ekle</button></span></li>`).join('') : '<li class="empty">Bu kategoride rota üstünde yer bulunamadı</li>';
+      $$('#alongList [data-add]').forEach((b) => b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const p = items[+b.dataset.add];
+        closeModal();
+        addStop(p);
+      }));
+      $$('#alongList li[data-i]').forEach((li) => li.addEventListener('click', () => {
+        const p = items[+li.dataset.i];
+        if (!nav) { closeModal(); map.setView([p.lat, p.lon], 17); }
+      }));
+    } catch (e) {
+      list.innerHTML = `<li class="empty">${esc(e.message)}</li>`;
+    }
+  };
+  $$('.along-cats .chip').forEach((b) => b.addEventListener('click', () => load(b.dataset.c)));
+  load('fuel');
+}
+
+// ------------------------------------------------------------------ park yeri
+function renderParking() {
+  parkLayer.clearLayers();
+  const p = store.get().parking;
+  if (p) L.marker([p.lat, p.lon], { icon: emojiIcon('🚗'), zIndexOffset: 500 }).bindTooltip('Park yerim').addTo(parkLayer);
+}
+function saveParking(lat, lon, quiet = false) {
+  store.setPlace('parking', { name: 'Park yerim', lat, lon, addr: new Date().toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' tarihinde kaydedildi' });
+  renderParking();
+  if (!quiet) toast('🅿️ Park yeri kaydedildi', 'ok');
+}
+function openParking() {
+  const p = store.get().parking;
+  if (!p) return toast('Kayıtlı park yeri yok. Arabanın yanındayken “Buraya park ettim”e dokunun.', 'info', 4500);
+  const me = myPos();
+  openModal(`<div class="trip-head">🚗</div><h2 style="text-align:center">Park yerim</h2>
+    <p class="muted small" style="text-align:center">${esc(p.addr || '')}${me ? ` · ${fmtDist(haversine([me.lat, me.lon], [p.lat, p.lon]))} uzakta` : ''}</p>
+    <div class="actions"><button class="btn primary" id="pkWalk">🚶 Yürüyerek git</button><button class="btn" id="pkShow">Haritada göster</button></div>
+    <div class="actions"><button class="btn" id="pkDel" style="flex:1">Park yerini sil</button></div>`);
+  $('#pkWalk').addEventListener('click', () => { closeModal(); store.setSetting('mode', 'foot'); openRoutePlanner(null, { ...p }); });
+  $('#pkShow').addEventListener('click', () => { closeModal(); map.setView([p.lat, p.lon], 18); setSheet('peek'); });
+  $('#pkDel').addEventListener('click', () => { store.setPlace('parking', null); renderParking(); closeModal(); toast('Park yeri silindi'); });
+}
+
+// ------------------------------------------------------------------ yolculuk özeti
+function tripTrack(u) {
+  const t = S.trip; if (!t) return;
+  const p = [u.fix.lat, u.fix.lon];
+  if (t.last && !u.weak) { const d = haversine(t.last, p); if (d < 500) t.dist += d; }
+  if (!u.weak) t.last = p;
+  if (u.speedKmh != null && !u.estimated && u.speedKmh < 250) t.max = Math.max(t.max, u.speedKmh);
+}
+function showTripSummary() {
+  const t = S.trip; if (!t) return;
+  const sec = (Date.now() - t.start) / 1000;
+  if (sec < 60 || t.dist < 200) return;
+  const avg = (t.dist / 1000) / (sec / 3600);
+  const car = ['car', 'moto'].includes(t.mode);
+  openModal(`<div class="trip-head">🏁</div><h2 style="text-align:center">Yolculuk tamamlandı</h2>
+    <p class="muted small" style="text-align:center">${esc(t.to || '')}</p>
+    <div class="trip-grid">
+      <div><b>${fmtDur(sec)}</b><small>süre</small></div>
+      <div><b>${fmtDist(t.dist)}</b><small>mesafe</small></div>
+      <div><b>${Math.round(avg)} km/s</b><small>ortalama hız</small></div>
+      <div><b>${Math.round(t.max)} km/s</b><small>en yüksek hız</small></div>
+      ${car ? `<div style="grid-column:1/-1"><b>~${Math.round(fuelCost(t.dist))} ₺</b><small>tahmini yakıt (${store.settings().fuelConsumption} L/100 km, ${store.settings().fuelPrice} ₺/L)</small></div>` : ''}
+    </div>
+    ${t.parked ? '<p class="muted small" style="text-align:center">🅿️ Park yerin kaydedildi — Keşfet › “Arabam nerede?”</p>' : ''}
+    <div class="actions"><button class="btn primary" id="tripOk">Tamam</button></div>`);
+  $('#tripOk').addEventListener('click', closeModal);
 }
 
 function routeColor(sel) {
@@ -813,7 +973,8 @@ function clearRouteLayers() {
 function clearRoute(keepEnds = false) {
   clearRouteLayers();
   S.routes = [];
-  if (!keepEnds) { S.to = null; S.from = null; }
+  if (!keepEnds) { S.to = null; S.from = null; S.stops = []; renderStops(); }
+  stopMarkers.forEach((m) => map.removeLayer(m)); stopMarkers = [];
   if (fromMarker) { map.removeLayer(fromMarker); fromMarker = null; }
   if (toMarker) { map.removeLayer(toMarker); toMarker = null; }
 }
@@ -842,6 +1003,7 @@ async function startNavigation(simulated) {
   clearPOI();
   // Alternatifleri gizle, sadece seçilen rotayı göster
   S.routes = [r]; S.sel = 0; drawRoutes();
+  S.trip = { start: Date.now(), dist: 0, max: 0, last: null, mode: r.mode, to: S.to.name, sim: simulated };
   navigator_.start(r, S.to, { simulated });
   navigator_.setReports(reportsSvc.list());
   updateMuteIco();
@@ -933,11 +1095,12 @@ function bearingOf(a, b) {
 
 function onNavUpdate(u) {
   $('#nbIcon').innerHTML = maneuverIcon(u.next);
-  $('#nbDist').textContent = u.next.maneuver.type === 'arrive' ? fmtDist(u.remaining) : fmtDist(u.distToNext);
+  $('#nbDist').textContent = u.next.maneuver.type === 'arrive' && !u.next.via ? fmtDist(u.remaining) : fmtDist(u.distToNext);
   $('#nbInstr').textContent = instructionText(u.next);
   $('#navBanner').classList.toggle('off', u.offRoute > 60 && !S.sim && !u.weak);
   $('#tunnelBadge').hidden = !u.estimated;
-  if (u.after && u.after.along - u.next.along < 300) {
+  tripTrack(u);
+  if (u.after && !u.after.viaDepart && !u.next.via && u.after.along - u.next.along < 300) {
     $('#nbThen').hidden = false;
     $('#nbThen').innerHTML = `Sonra ${maneuverIcon(u.after)}`;
   } else $('#nbThen').hidden = true;
@@ -1032,7 +1195,7 @@ async function doReroute(fix) {
   if (S.sim) return;
   try {
     const mode = store.settings().mode;
-    const { routes } = await getRoutes({ lat: fix.lat, lon: fix.lon }, S.to, mode, { ...store.settings(), noAlternatives: true, bearing: fix.heading });
+    const { routes } = await getRoutes({ lat: fix.lat, lon: fix.lon }, S.to, mode, { ...store.settings(), noAlternatives: true, bearing: fix.heading, via: S.stops });
     if (!S.navigating) return;
     S.routes = [routes[0]]; S.sel = 0;
     drawRoutes();
@@ -1055,6 +1218,12 @@ function onApproach(rem) {
 }
 
 function onArrive() {
+  const l = geo.last();
+  if (S.trip && !S.trip.sim && ['car', 'moto'].includes(S.trip.mode) && l && !l.manual) {
+    saveParking(l.lat, l.lon, true);
+    S.trip.parked = true;
+  }
+  setTimeout(showTripSummary, 2600);
   toast(`🏁 Varış noktanıza ulaştınız: ${S.to?.name || ''}`, 'ok', 5000);
   if ('Notification' in window && Notification.permission === 'granted' && document.visibilityState !== 'visible') {
     try { new Notification('ROTA NAVİ', { body: 'Varış noktanıza ulaştınız.', icon: 'icons/icon-192.png' }); } catch {}
@@ -1170,6 +1339,16 @@ function setupExplore() {
   $('#tMeasure').addEventListener('click', startMeasure);
   $('#tOffline').addEventListener('click', saveOfflineArea);
   $('#tFuelCalc').addEventListener('click', openFuelCalc);
+  $('#tParking').addEventListener('click', openParking);
+  $('#tSavePark').addEventListener('click', async () => {
+    let l = geo.last();
+    if (!l || l.manual || geo.lastFixAge() > 30000) { try { toast('Konum alınıyor…'); l = await geo.once(); } catch { return toast('Konum alınamadı', 'err'); } }
+    saveParking(l.lat, l.lon);
+  });
+  $('#btnAddStop').addEventListener('click', () => { $('#stopAddRow').hidden = false; $('#stopInput').focus(); });
+  $('#btnAlong').addEventListener('click', openAlong);
+  $('#navAlong').addEventListener('click', openAlong);
+  renderParking();
 }
 
 function renderQuick() {

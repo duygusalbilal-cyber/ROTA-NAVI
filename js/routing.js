@@ -18,17 +18,19 @@ export async function getRoutes(from, to, mode, opts = {}) {
     throw e;
   }
   const base = CONFIG.routing[m.profile];
-  const coords = `${from.lon},${from.lat};${to.lon},${to.lat}`;
+  const via = (opts.via || []).filter((v) => v && v.lat != null);
+  const pts = [from, ...via, to];
+  const coords = pts.map((p) => `${p.lon},${p.lat}`).join(';');
   const params = new URLSearchParams({
     overview: 'full',
     geometries: 'geojson',
     steps: 'true',
-    alternatives: opts.noAlternatives ? 'false' : '3',
+    alternatives: opts.noAlternatives || via.length ? 'false' : '3',
     continue_straight: 'default',
   });
   if (opts.bearing != null && !isNaN(opts.bearing)) {
-    params.set('bearings', `${Math.round(opts.bearing)},60;`);
-    params.set('radiuses', '40;unlimited');
+    params.set('bearings', `${Math.round(opts.bearing)},60` + ';'.repeat(pts.length - 1));
+    params.set('radiuses', '40' + ';unlimited'.repeat(pts.length - 1));
   }
 
   const exclude = [];
@@ -59,7 +61,7 @@ export async function getRoutes(from, to, mode, opts = {}) {
     throw e;
   }
 
-  const routes = data.routes.map((r, i) => normalize(r, i, mode));
+  const routes = data.routes.map((r, i) => normalize(r, i, mode, via));
   // Motosiklet için araç profili kullanılır; süreyi değiştirmeyiz (gerçek veri dışı tahmin eklemiyoruz)
   const fastest = routes.reduce((a, b) => (b.duration < a.duration ? b : a));
   const shortest = routes.reduce((a, b) => (b.distance < a.distance ? b : a));
@@ -70,15 +72,20 @@ export async function getRoutes(from, to, mode, opts = {}) {
   return { routes, excludeIgnored, profile: m.profile };
 }
 
-function normalize(r, i, mode) {
+function normalize(r, i, mode, via = []) {
   const coords = r.geometry.coordinates.map(([lon, lat]) => [lat, lon]);
   // Kümülatif mesafe
   const cum = [0];
   for (let k = 1; k < coords.length; k++) cum.push(cum[k - 1] + haversine(coords[k - 1], coords[k]));
   const steps = [];
   let searchFrom = 0;
-  for (const leg of r.legs) {
-    for (const s of leg.steps) {
+  r.legs.forEach((leg, li) => {
+    const lastLeg = li === r.legs.length - 1;
+    for (const s0 of leg.steps) {
+      const s = { ...s0 };
+      // Ara duraklar: son bacak dışındaki "varış" adımları ara duraktır
+      if (!lastLeg && s.maneuver.type === 'arrive') { s.via = true; s.viaName = via[li]?.name || 'Ara durak'; s.viaIndex = li; }
+      if (li > 0 && s.maneuver.type === 'depart') s.viaDepart = true;
       const loc = [s.maneuver.location[1], s.maneuver.location[0]];
       let best = searchFrom, bestD = Infinity;
       const limit = Math.min(coords.length, searchFrom + 4000);
@@ -90,7 +97,7 @@ function normalize(r, i, mode) {
       searchFrom = best;
       steps.push({ ...s, idx: best, along: cum[best] });
     }
-  }
+  });
   return {
     id: i,
     coords,

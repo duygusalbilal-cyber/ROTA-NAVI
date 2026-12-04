@@ -35,8 +35,8 @@ export function instructionText(step) {
   const rd = road(step);
   const onto = rd ? ` — ${rd}` : '';
   switch (m.type) {
-    case 'depart': return `Yola çıkın${rd ? ': ' + rd : ''}`;
-    case 'arrive': return 'Varış noktası';
+    case 'depart': return step.viaDepart ? `Yola devam edin${rd ? ': ' + rd : ''}` : `Yola çıkın${rd ? ': ' + rd : ''}`;
+    case 'arrive': return step.via ? `Ara durak: ${step.viaName}` : 'Varış noktası';
     case 'roundabout':
     case 'rotary': {
       const ex = m.exit ? `${ORD[m.exit] || m.exit + '.'} çıkıştan` : 'uygun çıkıştan';
@@ -63,6 +63,9 @@ export function instructionText(step) {
 // Sesli komut: mesafe öneki ile
 export function spokenText(step, distM) {
   const m = step.maneuver || {};
+  if (m.type === 'arrive' && step.via) {
+    return distM > 60 ? `${distPhrase(distM)} ara durağınıza ulaşacaksınız.` : 'Ara durağınıza ulaştınız.';
+  }
   if (m.type === 'arrive') {
     return distM > 60 ? `${distPhrase(distM)} varış noktanıza ulaşacaksınız.` : 'Varış noktanıza ulaştınız.';
   }

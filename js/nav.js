@@ -9,7 +9,8 @@ import { REPORT_TYPES } from './reports.js';
 import { store } from './store.js';
 
 export class Navigator {
-  constructor({ onUpdate, onReroute, onArrive, onApproach }) {
+  constructor({ onUpdate, onReroute, onArrive, onApproach, onVia }) {
+    this.onVia = onVia;
     this.onUpdate = onUpdate;
     this.onReroute = onReroute;
     this.onArrive = onArrive;
@@ -141,6 +142,14 @@ export class Navigator {
       this.onApproach?.(remaining);
     }
 
+    // --- Ara durak geçildi mi? ---
+    for (const st of r.steps) {
+      if (st.via && !st.viaDone && this.along >= st.along - 30) {
+        st.viaDone = true;
+        this.onVia?.(st);
+      }
+    }
+
     // --- Rotadan sapma ---
     const tol = Math.max(CONFIG.nav.offRouteMeters, Math.min(fix.acc || 0, 80));
     if (best.d > tol && !this.simulated && !weak) {
@@ -155,7 +164,7 @@ export class Navigator {
     }
 
     // --- Sonraki manevra ---
-    let nextIdx = r.steps.findIndex((s, k) => k > 0 && s.along > this.along + 3);
+    let nextIdx = r.steps.findIndex((s, k) => k > 0 && !s.viaDepart && s.along > this.along + 3);
     if (nextIdx < 0) nextIdx = r.steps.length - 1;
     const next = r.steps[nextIdx];
     const distToNext = Math.max(0, next.along - this.along);
@@ -171,7 +180,7 @@ export class Navigator {
           const stepLen = next.along - (r.steps[nextIdx - 1]?.along || 0);
           if (th === this.thresholds[0] && stepLen < th * 0.6) break; // kısa adımda uzak uyarıyı atla
           const isLast = th === this.thresholds[this.thresholds.length - 1];
-          const withThen = after && isLast && after.along - next.along < 120 && after.maneuver.type !== 'arrive';
+          const withThen = after && isLast && after.along - next.along < 120 && after.maneuver.type !== 'arrive' && !after.viaDepart && !next.via;
           const txt = phrase('turn', { step: next, dist: isLast ? 0 : distToNext, then: withThen ? after : null });
           voiceNav.say(txt);
           break;
