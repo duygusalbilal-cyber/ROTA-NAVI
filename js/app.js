@@ -30,6 +30,8 @@ const S = {
   pickFor: null,          // 'from' | 'to' (haritadan seçim)
   poiCat: null,
   trafficOn: false,
+  followMe: true,
+  interactAt: 0,
 };
 
 let map, placeMarker, fromMarker, toMarker;
@@ -129,15 +131,53 @@ function onFix(fix, err) {
   drawMe(fix);
   if (firstFix && !fix.manual) {
     firstFix = false;
-    $('#btnLocate').classList.add('following');
+    setFollow(true);
     if (!S.to && !S.place) map.setView([fix.lat, fix.lon], 15, { animate: true });
   }
+  updateDriveSpeed(fix);
   if (S.navigating && !S.sim) {
     navigator_.feed(fix);
-  } else if (S.follow && !S.navigating && !firstFix && $('#btnLocate').classList.contains('following')) {
-    map.panTo([fix.lat, fix.lon], { animate: true });
+    return;
+  }
+  const moving = (fix.speed || 0) > 3;
+  // Kullanıcı haritayı kaydırdıysa ve hareket ediyorsa 15 sn sonra takibe geri dön
+  if (!S.followMe && moving && Date.now() - S.interactAt > 15000 && !S.place && !S.routes.length && !S.poiCat && !S.measure) {
+    setFollow(true);
+  }
+  if (S.followMe && !firstFix) {
+    const ll = [fix.lat, fix.lon];
+    if (moving) {
+      const z = map.getZoom() < 13 ? 16 : map.getZoom();
+      map.setView(ll, z, { animate: true, duration: 0.9, easeLinearity: 1 });
+    } else {
+      map.panTo(ll, { animate: true });
+    }
   }
 }
+
+function setFollow(on) {
+  S.followMe = on;
+  $('#btnLocate').classList.toggle('following', on);
+}
+
+function updateDriveSpeed(fix) {
+  const el = $('#driveSpeed');
+  const kmh = fix.speed != null ? fix.speed * 3.6 : null;
+  if (S.navigating || kmh == null || kmh < 4) { el.hidden = true; return; }
+  el.hidden = false;
+  $('#dsVal').textContent = Math.round(kmh);
+}
+
+// GPS donarsa kullanıcıya göster
+setInterval(() => {
+  if (!geo.watching() || S.sim) return;
+  const age = geo.lastFixAge();
+  if (geo.status() !== 'denied' && navigator.onLine && geo.last() && !geo.last().manual) {
+    if (age > 15000) setStatus(`GPS sinyali bekleniyor… (son konum ${Math.round(age / 1000)} sn önce)`);
+    else if ($('#statusbar').textContent.startsWith('GPS sinyali bekleniyor')) setStatus(null);
+  }
+  if (age > 8000) $('#driveSpeed').hidden = true;
+}, 3000);
 
 function drawMe(fix) {
   const moving = fix.heading != null && (fix.speed || 0) > 1.5;
@@ -347,7 +387,8 @@ function setupMapEvents() {
   $('#btnAreaSearch').addEventListener('click', () => { $('#btnAreaSearch').hidden = true; if (S.poiCat) loadPOI(S.poiCat, centerPos()); });
   map.on('dragstart', () => {
     userMoved = true;
-    $('#btnLocate').classList.remove('following');
+    S.interactAt = Date.now();
+    setFollow(false);
     if (S.navigating) { S.follow = false; $('#navRecenter').hidden = false; }
   });
 }
@@ -425,13 +466,15 @@ function setupFabs() {
       toast('Konum izni kapalı. Tarayıcı ayarlarından izin verin veya haritaya uzun basın.', 'err', 5000);
       return;
     }
-    if (!l || l.manual) {
-      try { geo.start(); toast('Konum alınıyor…'); await geo.once(); } catch { return; }
+    if (!l || l.manual || geo.lastFixAge() > 10000) {
+      geo.start();
+      geo.restart();
+      if (!l || l.manual) { try { toast('Konum alınıyor…'); await geo.once(); } catch { return; } }
     }
     const p = geo.last();
     if (p) {
       map.setView([p.lat, p.lon], Math.max(map.getZoom(), 16), { animate: true });
-      $('#btnLocate').classList.add('following');
+      setFollow(true);
     }
   });
   $('#btnZoomIn').addEventListener('click', () => map.zoomIn());
@@ -492,6 +535,7 @@ $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') clos
 // ------------------------------------------------------------------ yer detayı
 function openPlace(p) {
   S.place = p;
+  setFollow(false);
   clearRoute(true);
   if (placeMarker) map.removeLayer(placeMarker);
   placeMarker = L.marker([p.lat, p.lon], { icon: pinIcon('pick') }).addTo(map);
@@ -609,6 +653,7 @@ function setupRouteView() {
 
 let routeReq = 0;
 async function computeRoutes() {
+  setFollow(false);
   const from = S.from || myPos();
   const to = S.to;
   const status = $('#routeStatus');
@@ -859,6 +904,7 @@ function onNavUpdate(u) {
     a.textContent = u.alert; a.hidden = false;
     clearTimeout(a._t); a._t = setTimeout(() => (a.hidden = true), 6000);
   }
+  if (!S.follow && Date.now() - S.interactAt > 12000) { S.follow = true; $('#navRecenter').hidden = true; }
   if (S.follow) {
     const ll = u.fix.lat != null ? [u.fix.lat, u.fix.lon] : u.snapped;
     // Kullanıcıyı ekranın alt kısmında tut (ileriyi daha çok göster)
@@ -911,7 +957,7 @@ function setupNavUI() {
     toast(store.settings().voice ? 'Sesli yönlendirme açık' : 'Ses kapalı');
   });
   $('#navOverview').addEventListener('click', () => {
-    S.follow = false; $('#navRecenter').hidden = false;
+    S.follow = false; S.interactAt = Date.now(); $('#navRecenter').hidden = false;
     if (S.routes[0]) map.fitBounds(L.latLngBounds(S.routes[0].coords), { padding: [60, 160] });
   });
   $('#navShare').addEventListener('click', shareRoute);
