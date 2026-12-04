@@ -1,5 +1,5 @@
 // ROTA NAVİ — Service Worker: uygulama kabuğu + görüntülenen harita karoları çevrimdışı
-const VERSION = 'rotanavi-v1.3.1';
+const VERSION = 'rotanavi-v1.3.2';
 const SHELL = `${VERSION}-shell`;
 const TILES = 'rotanavi-tiles';
 const MAX_TILES = 3000;
@@ -57,8 +57,10 @@ self.addEventListener('fetch', (e) => {
   // Uygulama dosyaları: ağ öncelikli, çevrimdışında önbellek
   const sameOrigin = url.startsWith(self.location.origin);
   if (sameOrigin || url.includes('cdnjs.cloudflare.com')) {
+    // Tarayıcının 10 dk'lık HTTP önbelleğini atla: güncelleme hemen gelsin
+    const fresh = sameOrigin ? new Request(req, { cache: 'no-cache' }) : req;
     e.respondWith(
-      fetch(req)
+      fetch(fresh)
         .then((r) => {
           if (r.ok) { const cp = r.clone(); caches.open(SHELL).then((c) => c.put(req, cp)); }
           return r;
