@@ -1,0 +1,26 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Her kullanıcı yalnızca kendi verisini okur/yazar
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Topluluk bildirimleri: herkes okur, giriş yapan ekler, yalnızca sahibi siler
+    match /reports/{id} {
+      allow read: if true;
+      allow create: if request.auth != null
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.type in ['accident', 'radar', 'police', 'works', 'hazard', 'closed', 'jam']
+        && request.resource.data.lat is number && request.resource.data.lon is number
+        && request.resource.data.lat >= -90 && request.resource.data.lat <= 90
+        && request.resource.data.lon >= -180 && request.resource.data.lon <= 180
+        && request.resource.data.expiresAt is number
+        && request.resource.data.expiresAt <= request.time.toMillis() + 3 * 24 * 3600 * 1000 + 60000
+        && request.resource.data.note is string && request.resource.data.note.size() <= 140;
+      allow delete: if request.auth != null && resource.data.uid == request.auth.uid;
+      allow update: if false;
+    }
+  }
+}

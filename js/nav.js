@@ -1,0 +1,189 @@
+// Navigasyon motoru: konumu rotaya oturtur, kalan mesafe/süre, sonraki dönüş,
+// sesli komutlar, rotadan sapma ile yeniden rota, varış ve hız sınırı uyarıları.
+import { CONFIG } from './config.js';
+import { haversine, nearestOnSegment } from './util.js';
+import { spokenText } from './instructions.js';
+import { voiceNav } from './voice.js';
+import { speedLimitAt } from './poi.js';
+import { REPORT_TYPES } from './reports.js';
+import { store } from './store.js';
+
+export class Navigator {
+  constructor({ onUpdate, onReroute, onArrive, onApproach }) {
+    this.onUpdate = onUpdate;
+    this.onReroute = onReroute;
+    this.onArrive = onArrive;
+    this.onApproach = onApproach;
+    this.active = false;
+    this.reports = [];
+  }
+
+  start(route, dest, { simulated = false } = {}) {
+    this.route = route;
+    this.dest = dest;
+    this.simulated = simulated;
+    this.active = true;
+    this.segIdx = 0;
+    this.along = 0;
+    this.announced = new Map();     // stepIndex -> Set(threshold)
+    this.offCount = 0;
+    this.rerouting = false;
+    this.approachSent = false;
+    this.arrived = false;
+    this.lastLimitCheck = { t: 0, pos: null };
+    this.speedLimit = null;
+    this.overSpeedAt = 0;
+    this.reportAlerted = new Set();
+    this.startedAt = Date.now();
+    const small = route.mode === 'foot' || route.mode === 'bike';
+    this.thresholds = small ? [250, 80, 20] : CONFIG.nav.announce;
+    const first = route.steps[0];
+    const second = route.steps[1];
+    if (first && second) {
+      voiceNav.say(`Navigasyon başladı. ${spokenText(second, second.along)}`, { priority: true });
+      // Başlangıçta okunan mesafeden büyük eşikleri tekrar okuma
+      this.announced.set(1, new Set(this.thresholds.filter((x) => x >= second.along * 0.8)));
+    }
+  }
+
+  replaceRoute(route) {
+    this.route = route;
+    this.segIdx = 0;
+    this.along = 0;
+    this.announced = new Map();
+    this.offCount = 0;
+    this.rerouting = false;
+  }
+
+  stop() {
+    this.active = false;
+    voiceNav.stop();
+  }
+
+  setReports(list) { this.reports = list || []; }
+
+  feed(fix) {
+    if (!this.active || !fix || this.arrived) return;
+    const r = this.route;
+    const p = [fix.lat, fix.lon];
+
+    // --- Rotaya oturt (arama penceresi) ---
+    let best = { d: Infinity, i: this.segIdx, pt: r.coords[0], t: 0 };
+    const from = Math.max(0, this.segIdx - 10);
+    const to = Math.min(r.coords.length - 1, this.segIdx + 400);
+    for (let i = from; i < to; i++) {
+      const s = nearestOnSegment(p, r.coords[i], r.coords[i + 1]);
+      const d = haversine(p, s.point);
+      if (d < best.d) best = { d, i, pt: s.point, t: s.t };
+    }
+    // Pencerede bulunamazsa tüm rotayı tara
+    if (best.d > 150) {
+      for (let i = 0; i < r.coords.length - 1; i++) {
+        const s = nearestOnSegment(p, r.coords[i], r.coords[i + 1]);
+        const d = haversine(p, s.point);
+        if (d < best.d) best = { d, i, pt: s.point, t: s.t };
+      }
+    }
+    this.segIdx = best.i;
+    this.along = r.cum[best.i] + haversine(r.coords[best.i], best.pt);
+    const remaining = Math.max(0, r.distance - this.along);
+    const remainingTime = r.distance ? r.duration * (remaining / r.distance) : 0;
+    const toDest = haversine(p, [this.dest.lat, this.dest.lon]);
+
+    // --- Varış ---
+    if (toDest < CONFIG.nav.arriveMeters || (remaining < CONFIG.nav.arriveMeters && best.d < 60)) {
+      this.arrived = true;
+      voiceNav.say('Varış noktanıza ulaştınız.', { priority: true, force: false });
+      this.onArrive?.();
+      return;
+    }
+    if (!this.approachSent && remaining < CONFIG.nav.approachMeters) {
+      this.approachSent = true;
+      this.onApproach?.(remaining);
+    }
+
+    // --- Rotadan sapma ---
+    const tol = Math.max(CONFIG.nav.offRouteMeters, Math.min(fix.acc || 0, 80));
+    if (best.d > tol && !this.simulated) {
+      this.offCount++;
+      if (this.offCount >= CONFIG.nav.offRouteFixes && !this.rerouting) {
+        this.rerouting = true;
+        voiceNav.say('Rotadan çıktınız. Yeni rota hesaplanıyor.', { priority: true });
+        this.onReroute?.(fix);
+      }
+    } else {
+      this.offCount = 0;
+    }
+
+    // --- Sonraki manevra ---
+    let nextIdx = r.steps.findIndex((s, k) => k > 0 && s.along > this.along + 3);
+    if (nextIdx < 0) nextIdx = r.steps.length - 1;
+    const next = r.steps[nextIdx];
+    const distToNext = Math.max(0, next.along - this.along);
+    const after = r.steps[nextIdx + 1];
+
+    // --- Sesli komutlar ---
+    if (!this.rerouting) {
+      const done = this.announced.get(nextIdx) || new Set();
+      for (const th of this.thresholds) {
+        if (distToNext <= th && !done.has(th)) {
+          // Bu eşik ve daha büyükleri okundu say (geç yakalanan eşikleri tekrar okuma)
+          this.thresholds.filter((x) => x >= th).forEach((x) => done.add(x));
+          const stepLen = next.along - (r.steps[nextIdx - 1]?.along || 0);
+          if (th === this.thresholds[0] && stepLen < th * 0.6) break; // kısa adımda uzak uyarıyı atla
+          let txt = spokenText(next, th === this.thresholds[this.thresholds.length - 1] ? 0 : distToNext);
+          if (after && th === this.thresholds[this.thresholds.length - 1] && after.along - next.along < 120 && after.maneuver.type !== 'arrive') {
+            txt += ' Ardından ' + spokenText(after, 0).toLowerCase();
+          }
+          voiceNav.say(txt);
+          break;
+        }
+      }
+      this.announced.set(nextIdx, done);
+    }
+
+    // --- Hız sınırı (OSM maxspeed) ---
+    const speedKmh = fix.speed != null ? fix.speed * 3.6 : null;
+    const moved = this.lastLimitCheck.pos ? haversine(this.lastLimitCheck.pos, p) : Infinity;
+    if (!this.simulated && Date.now() - this.lastLimitCheck.t > 20000 && moved > 150) {
+      this.lastLimitCheck = { t: Date.now(), pos: p };
+      speedLimitAt(best.pt[0], best.pt[1]).then((v) => { this.speedLimit = v; });
+    }
+    let overSpeed = false;
+    if (this.speedLimit && speedKmh != null && speedKmh > this.speedLimit + 5) {
+      overSpeed = true;
+      if (store.settings().speedWarn && Date.now() - this.overSpeedAt > 60000) {
+        this.overSpeedAt = Date.now();
+        voiceNav.say('Hız sınırını aştınız.');
+      }
+    }
+
+    // --- İlerideki topluluk bildirimleri ---
+    let alert = null;
+    for (const rep of this.reports) {
+      if (this.reportAlerted.has(rep.id)) continue;
+      const dHere = haversine(p, [rep.lat, rep.lon]);
+      if (dHere > 900) continue;
+      // Rotaya yakın ve önümüzde mi?
+      let onRoute = false, repAlong = 0;
+      for (let i = this.segIdx; i < Math.min(r.coords.length - 1, this.segIdx + 250); i++) {
+        const s = nearestOnSegment([rep.lat, rep.lon], r.coords[i], r.coords[i + 1]);
+        if (haversine(s.point, [rep.lat, rep.lon]) < 40) { onRoute = true; repAlong = r.cum[i]; break; }
+      }
+      if (onRoute && repAlong >= this.along - 10 && repAlong - this.along < 800) {
+        this.reportAlerted.add(rep.id);
+        const t = REPORT_TYPES[rep.type];
+        if (t) {
+          alert = `${t.emoji} İleride ${t.label.toLowerCase()} bildirildi`;
+          voiceNav.say(`Dikkat, ileride ${t.label.toLowerCase()} bildirildi.`);
+        }
+      }
+    }
+
+    this.onUpdate?.({
+      fix, snapped: best.pt, offRoute: best.d, along: this.along,
+      remaining, remainingTime, next, nextIdx, distToNext, after,
+      speedKmh, speedLimit: this.speedLimit, overSpeed, alert,
+    });
+  }
+}
