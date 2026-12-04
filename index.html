@@ -14,7 +14,7 @@
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" crossorigin="anonymous" />
-  <link rel="stylesheet" href="css/style.css?v=151" />
+  <link rel="stylesheet" href="css/style.css?v=160" />
 </head>
 <body>
   <div id="map" aria-label="Harita"></div>
@@ -230,7 +230,10 @@
         <div class="nb-dist" id="nbDist">–</div>
         <div class="nb-instr" id="nbInstr">–</div>
       </div>
+      <div class="nb-bar"><i id="nbBar"></i></div>
     </div>
+    <div class="nb-lanes" id="nbLanes" hidden></div>
+    <div class="cam-chip" id="camChip" hidden>📸 <b id="camDist"></b><span id="camLimit"></span></div>
     <div class="nb-then" id="nbThen" hidden></div>
     <div class="sim-badge tunnel" id="tunnelBadge" hidden>📶 GPS sinyali yok — tahmini konum</div>
     <div class="sim-badge" id="simBadge" hidden>SİMÜLASYON — gerçek konum kullanılmıyor</div>
@@ -244,11 +247,13 @@
     <div class="nav-side">
       <button class="fab glass" id="navMute" aria-label="Ses"><span id="muteIco">🔊</span></button>
       <button class="fab glass" id="navReport" aria-label="Bildir">⚠️</button>
+      <button class="fab glass" id="navRotate" aria-label="Harita yönü" title="Yön yukarı / Kuzey yukarı"><span id="rotIco">🧭</span></button>
       <button class="fab glass" id="navRecenter" aria-label="Ortala" hidden>
         <svg viewBox="0 0 24 24"><path d="M12 2 4 21l8-4 8 4z" fill="currentColor"/></svg>
       </button>
     </div>
 
+    <div class="nav-attr">© OpenStreetMap katkıcıları</div>
     <div class="nav-bottom glass">
       <div class="nbt">
         <div><b id="navEta">–</b><small>varış</small></div>
@@ -280,7 +285,7 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" crossorigin="anonymous"></script>
-  <script type="module" src="js/app.js?v=151"></script>
+  <script type="module" src="js/app.js?v=160"></script>
   <noscript>ROTA NAVİ için JavaScript gerekli.</noscript>
 </body>
 </html>

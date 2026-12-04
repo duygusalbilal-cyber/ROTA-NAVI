@@ -9,6 +9,7 @@ import { getRoutes, MODES, transitLink } from './routing.js';
 import { instructionText, maneuverIcon } from './instructions.js';
 import { voiceNav, turkishVoices } from './voice.js';
 import { PACKS, phrase } from './voicepacks.js';
+import { lanesHTML, camerasOnRoute, mapRotation } from './navextras.js';
 import { POI_CATS, findPOIs } from './poi.js';
 import { Navigator } from './nav.js';
 import { auth } from './auth.js';
@@ -36,7 +37,7 @@ const S = {
 };
 
 let map, placeMarker, fromMarker, toMarker;
-let routeLayers = [], turnLayer, poiLayer, reportLayer, navTrail;
+let routeLayers = [], turnLayer, poiLayer, reportLayer, camLayer, navTrail;
 let navigator_;
 let wakeLock = null;
 
@@ -58,6 +59,7 @@ async function boot() {
   turnLayer = L.layerGroup().addTo(map);
   poiLayer = L.layerGroup().addTo(map);
   reportLayer = L.layerGroup().addTo(map);
+  camLayer = L.layerGroup().addTo(map);
   voiceNav.init();
 
   setupSheet();
@@ -853,6 +855,9 @@ async function startNavigation(simulated) {
   });
   map.setZoom(17);
   startTunnelWatch();
+  loadCameras(r);
+  if (store.settings().navRotate !== false) rotationOn();
+  updateRotBtn();
   if (simulated) runSimulation(r);
   else if (geo.last()) navigator_.feed(geo.last());
 }
@@ -880,6 +885,10 @@ function stopNavigation(arrived = false) {
   S.navigating = false;
   clearInterval(tunnelTimer);
   $('#tunnelBadge').hidden = true;
+  rotationOff();
+  camLayer.clearLayers();
+  $('#camChip').hidden = true; $('#nbLanes').hidden = true;
+  document.body.classList.remove('has-lanes');
   if (S.sim) { clearInterval(S.sim); S.sim = null; }
   navigator_.stop();
   document.body.classList.remove('navigating');
@@ -933,6 +942,23 @@ function onNavUpdate(u) {
     $('#nbThen').innerHTML = `Sonra ${maneuverIcon(u.after)}`;
   } else $('#nbThen').hidden = true;
 
+  // Dönüşe geri sayım çubuğu
+  const prevAlong = navigator_.route?.steps[u.nextIdx - 1]?.along || 0;
+  const base = Math.max(50, Math.min(u.next.along - prevAlong, 800));
+  $('#nbBar').style.width = `${Math.max(0, Math.min(1, 1 - u.distToNext / base)) * 100}%`;
+  // Şeritler
+  const lanes = u.distToNext < 1500 && u.next.maneuver.type !== 'arrive' ? lanesHTML(u.next) : '';
+  $('#nbLanes').innerHTML = lanes;
+  $('#nbLanes').hidden = !lanes;
+  document.body.classList.toggle('has-lanes', !!lanes);
+  // Radar
+  if (u.camera && u.camera.dist <= 1000) {
+    $('#camChip').hidden = false;
+    $('#camDist').textContent = fmtDist(u.camera.dist);
+    const lim = u.camera.limit || u.speedLimit;
+    $('#camLimit').textContent = lim ? ` · ${lim}` : '';
+  } else $('#camChip').hidden = true;
+
   $('#navEta').textContent = fmtClock(new Date(Date.now() + u.remainingTime * 1000));
   $('#navTime').textContent = fmtDur(u.remainingTime);
   $('#navDist').textContent = fmtDist(u.remaining);
@@ -945,15 +971,62 @@ function onNavUpdate(u) {
     a.textContent = u.alert; a.hidden = false;
     clearTimeout(a._t); a._t = setTimeout(() => (a.hidden = true), 6000);
   }
-  if (!S.follow && Date.now() - S.interactAt > 12000) { S.follow = true; $('#navRecenter').hidden = true; }
+  if (!S.follow && Date.now() - S.interactAt > 12000) resumeFollow();
   if (S.follow) {
     const ll = u.fix.lat != null ? [u.fix.lat, u.fix.lon] : u.snapped;
     // Kullanıcıyı ekranın alt kısmında tut (ileriyi daha çok göster)
     const z = u.speedKmh > 80 ? 15 : u.speedKmh > 40 ? 16 : 17;
-    const pt = map.project(ll, z).add([0, -innerHeight * 0.18]);
+    const off = innerHeight * 0.2;
+    let shift = [0, -off];
+    if (mapRotation.on()) {
+      const fixHd = u.fix.heading != null && (u.speedKmh == null || u.speedKmh > 4) ? u.fix.heading : null;
+      if (fixHd != null) mapRotation.setHeading(map, fixHd);
+      const h = (mapRotation.heading() * Math.PI) / 180;
+      shift = [Math.sin(h) * off, -Math.cos(h) * off];
+    }
+    const pt = map.project(ll, z).add(shift);
     map.setView(map.unproject(pt, z), z, { animate: true, duration: .8 });
   }
 }
+
+function rotationOn() {
+  if (innerWidth >= 900) return; // masaüstünde yan panel varken döndürme yok
+  mapRotation.enable(map);
+  map.dragging.disable();
+  S.rotPaused = false;
+}
+function rotationOff() {
+  mapRotation.disable(map);
+  map.dragging.enable();
+}
+function updateRotBtn() {
+  const on = store.settings().navRotate !== false;
+  $('#navRotate').classList.toggle('on', on);
+  $('#rotIco').textContent = on ? '🧭' : 'N';
+}
+function resumeFollow() {
+  S.follow = true;
+  $('#navRecenter').hidden = true;
+  if (S.rotPaused && store.settings().navRotate !== false) rotationOn();
+}
+let camReq = 0;
+async function loadCameras(route) {
+  const id = ++camReq;
+  camLayer.clearLayers();
+  if (route.mode === 'foot' || route.mode === 'bike') return;
+  try {
+    const cams = await camerasOnRoute(route);
+    if (id !== camReq || !S.navigating) return;
+    navigator_.setCameras(cams);
+    cams.forEach((c) => L.marker([c.lat, c.lon], { icon: emojiIcon('📸', 'cam-pin'), interactive: false }).addTo(camLayer));
+    if (cams.length) toast(`Rotada ${cams.length} hız radarı var 📸`, 'info', 3500);
+  } catch (e) {
+    console.warn('Radar verisi alınamadı', e);
+  }
+}
+addEventListener('resize', () => {
+  if (S.navigating && mapRotation.on()) { rotationOff(); rotationOn(); }
+});
 
 async function doReroute(fix) {
   if (S.sim) return;
@@ -964,6 +1037,7 @@ async function doReroute(fix) {
     S.routes = [routes[0]]; S.sel = 0;
     drawRoutes();
     navigator_.replaceRoute(routes[0]);
+    loadCameras(routes[0]);
     toast('Yeni rota oluşturuldu', 'ok');
   } catch (e) {
     navigator_.rerouting = false;
@@ -990,7 +1064,14 @@ function onArrive() {
 
 function setupNavUI() {
   $('#navEnd').addEventListener('click', () => stopNavigation(false));
-  $('#navRecenter').addEventListener('click', () => { S.follow = true; $('#navRecenter').hidden = true; const l = S.sim ? null : geo.last(); if (l) map.setView([l.lat, l.lon], 17); });
+  $('#navRecenter').addEventListener('click', () => { resumeFollow(); const l = S.sim ? null : geo.last(); if (l && !mapRotation.on()) map.setView([l.lat, l.lon], 17); });
+  $('#navRotate').addEventListener('click', () => {
+    const on = store.settings().navRotate === false;
+    store.setSetting('navRotate', on);
+    if (on) rotationOn(); else rotationOff();
+    updateRotBtn();
+    toast(on ? 'Harita gidiş yönüne dönüyor' : 'Kuzey yukarı');
+  });
   $('#navMute').addEventListener('click', () => {
     store.setSetting('voice', !store.settings().voice);
     if (!store.settings().voice) voiceNav.stop();
@@ -999,6 +1080,7 @@ function setupNavUI() {
   });
   $('#navOverview').addEventListener('click', () => {
     S.follow = false; S.interactAt = Date.now(); $('#navRecenter').hidden = false;
+    if (mapRotation.on()) { rotationOff(); S.rotPaused = true; }
     if (S.routes[0]) map.fitBounds(L.latLngBounds(S.routes[0].coords), { padding: [60, 160] });
   });
   $('#navShare').addEventListener('click', shareRoute);

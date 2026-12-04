@@ -36,6 +36,8 @@ export class Navigator {
     this.reportAlerted = new Set();
     this.startedAt = Date.now();
     this.lastGoodSpeed = 0;
+    this.cameras = [];
+    this.camAlerted = new Set();
     this.lastGoodAt = Date.now();
     const small = route.mode === 'foot' || route.mode === 'bike';
     this.thresholds = small ? [250, 80, 20] : CONFIG.nav.announce;
@@ -50,6 +52,7 @@ export class Navigator {
 
   replaceRoute(route) {
     this.route = route;
+    this.cameras = [];
     this.segIdx = 0;
     this.along = 0;
     this.announced = new Map();
@@ -63,6 +66,7 @@ export class Navigator {
   }
 
   setReports(list) { this.reports = list || []; }
+  setCameras(list) { this.cameras = list || []; this.camAlerted = new Set(); }
 
   // GPS yokken (tünel): son iyi hızla rota üzerinde ilerle
   deadReckon(dtSec) {
@@ -214,7 +218,23 @@ export class Navigator {
       }
     }
 
+    // --- Radarlar (OpenStreetMap) ---
+    let camera = null;
+    for (const c of this.cameras || []) {
+      const d = c.along - this.along;
+      if (d < -15) continue;
+      if (d > 1200) break;
+      camera = { ...c, dist: Math.max(0, d) };
+      const small = this.route.mode === 'foot' || this.route.mode === 'bike';
+      if (!small && d <= 600 && d > 20 && !this.camAlerted.has(c.id)) {
+        this.camAlerted.add(c.id);
+        voiceNav.say(phrase('camera', { dist: d, limit: c.limit || this.speedLimit }), { priority: true });
+      }
+      break;
+    }
+
     this.onUpdate?.({
+      camera,
       fix, snapped: best.pt, offRoute: best.d, along: this.along,
       remaining, remainingTime, next, nextIdx, distToNext, after,
       speedKmh, speedLimit: this.speedLimit, overSpeed, alert, weak, estimated: est,

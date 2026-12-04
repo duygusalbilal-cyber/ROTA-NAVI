@@ -53,6 +53,8 @@ function dist(m) {
   return `${r} metre sonra`;
 }
 
+const camDist = (d) => (d < 120 ? 'hemen ileride' : `${Math.round(d / 50) * 50} metre ileride`);
+
 const last = {};
 function pick(key, arr) {
   let i = Math.floor(Math.random() * arr.length);
@@ -86,6 +88,7 @@ const SAPSIK = {
   report: (l) => pick('sr', [`Dikkat et canım, ileride ${l} varmış!`, `Bak ileride ${l} bildirmişler, aman dikkat!`]),
   then: (a) => `Hemen ardından ${a.pre} ${a.verb}.`,
   test: 'Merhaba yakışıklı! 500 metre sonra sağa dönsene len şapşik!',
+  camera: (d, l) => pick('cam', [`Radar var şapşik! ${d}${l ? `, sınır ${l}` : ''}. Yavaşla bakayım!`, `Aman tatlım, ${d} radar var${l ? `, hız sınırı ${l}` : ''}. Ceza yemeyelim!`]),
 };
 
 // ---- Kanka
@@ -109,6 +112,7 @@ const KANKA = {
   report: (l) => `Kanka dikkat, ileride ${l} varmış.`,
   then: (a) => `Ardından ${a.pre} ${a.verb}.`,
   test: 'Selam kanka! 500 metre sonra sağa dön, kafa yapma.',
+  camera: (d, l) => `Kanka radar! ${d}${l ? `, sınır ${l}` : ''}. Ayağını kaldır.`,
 };
 
 const FUN = { sapsik: SAPSIK, kanka: KANKA };
@@ -129,6 +133,7 @@ export function phrase(kind, ctx = {}) {
     case 'overspeed': return pick('os', P.overspeed);
     case 'report': return P.report(ctx.label);
     case 'test': return P.test;
+    case 'camera': return P.camera(camDist(ctx.dist), ctx.limit);
   }
   return '';
 }
@@ -156,6 +161,7 @@ function standard(kind, ctx) {
     case 'overspeed': return 'Hız sınırını aştınız.';
     case 'report': return `Dikkat, ileride ${ctx.label} bildirildi.`;
     case 'test': return '500 metre sonra sağa dönün.';
+    case 'camera': return `${cap(camDist(ctx.dist))} hız radarı var.${ctx.limit ? ` Hız sınırı ${ctx.limit}.` : ''}`;
   }
   return '';
 }

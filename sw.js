@@ -1,5 +1,5 @@
 // ROTA NAVİ — Service Worker: uygulama kabuğu + görüntülenen harita karoları çevrimdışı
-const VERSION = 'rotanavi-v1.5.1';
+const VERSION = 'rotanavi-v1.6.0';
 const SHELL = `${VERSION}-shell`;
 const TILES = 'rotanavi-tiles';
 const MAX_TILES = 3000;
@@ -7,7 +7,7 @@ const MAX_TILES = 3000;
 const SHELL_FILES = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png',
   'js/app.js', 'js/config.js', 'js/util.js', 'js/store.js', 'js/map.js', 'js/geo.js', 'js/search.js',
-  'js/routing.js', 'js/instructions.js', 'js/voice.js', 'js/poi.js', 'js/nav.js', 'js/auth.js', 'js/reports.js', 'js/voicepacks.js',
+  'js/routing.js', 'js/instructions.js', 'js/voice.js', 'js/poi.js', 'js/nav.js', 'js/auth.js', 'js/reports.js', 'js/voicepacks.js', 'js/navextras.js',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js',
 ];

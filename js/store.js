@@ -15,6 +15,7 @@ const DEFAULTS = {
     voice: true,
     voiceRate: 1.0,
     voicePack: 'standard',
+    navRotate: true,
     voiceName: '',
     mode: 'car',            // car | moto | bike | foot | transit
     avoidTolls: false,
