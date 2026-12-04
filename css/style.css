@@ -448,3 +448,4 @@ body.navigating .toast { bottom: calc(var(--safe-b) + 110px); }
 .drive-speed small { font-size: 10px; color: var(--muted); }
 body[data-sheet="half"] .drive-speed, body[data-sheet="full"] .drive-speed { opacity: 0; }
 @media (min-width: 900px) { .drive-speed { left: auto; right: 80px; bottom: 34px; } }
+.sim-badge.tunnel { background: #334155; color: #fff; }

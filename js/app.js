@@ -128,6 +128,7 @@ function onFix(fix, err) {
   }
   updateStatus();
   if (S.sim) return; // simülasyonda gerçek konum işaretçiyi oynatmasın
+  if (S.navigating && fix.acc > 60) return; // tünelde zayıf konum: tahmini konum kullanılıyor
   drawMe(fix);
   if (firstFix && !fix.manual) {
     firstFix = false;
@@ -850,12 +851,34 @@ async function startNavigation(simulated) {
     toLat: S.to.lat, toLon: S.to.lon, mode: r.mode, dist: r.distance, dur: r.duration,
   });
   map.setZoom(17);
+  startTunnelWatch();
   if (simulated) runSimulation(r);
   else if (geo.last()) navigator_.feed(geo.last());
 }
 
+// GPS kesilirse (tünel) tahmini konumla devam et
+let tunnelTimer = null;
+function startTunnelWatch() {
+  clearInterval(tunnelTimer);
+  let lastTick = Date.now();
+  tunnelTimer = setInterval(() => {
+    const now = Date.now();
+    const dt = (now - lastTick) / 1000;
+    lastTick = now;
+    if (!S.navigating || S.sim) return;
+    const l = geo.last();
+    const noSignal = geo.lastFixAge() > 3000 || (l && l.acc > 60);
+    if (!noSignal) return;
+    const fix = navigator_.deadReckon(Math.min(dt, 2));
+    if (fix) updateUserMarker(fix.lat, fix.lon, 0, fix.heading, true);
+    else $('#tunnelBadge').hidden = true;
+  }, 1000);
+}
+
 function stopNavigation(arrived = false) {
   S.navigating = false;
+  clearInterval(tunnelTimer);
+  $('#tunnelBadge').hidden = true;
   if (S.sim) { clearInterval(S.sim); S.sim = null; }
   navigator_.stop();
   document.body.classList.remove('navigating');
@@ -902,7 +925,8 @@ function onNavUpdate(u) {
   $('#nbIcon').innerHTML = maneuverIcon(u.next);
   $('#nbDist').textContent = u.next.maneuver.type === 'arrive' ? fmtDist(u.remaining) : fmtDist(u.distToNext);
   $('#nbInstr').textContent = instructionText(u.next);
-  $('#navBanner').classList.toggle('off', u.offRoute > 60 && !S.sim);
+  $('#navBanner').classList.toggle('off', u.offRoute > 60 && !S.sim && !u.weak);
+  $('#tunnelBadge').hidden = !u.estimated;
   if (u.after && u.after.along - u.next.along < 300) {
     $('#nbThen').hidden = false;
     $('#nbThen').innerHTML = `Sonra ${maneuverIcon(u.after)}`;
