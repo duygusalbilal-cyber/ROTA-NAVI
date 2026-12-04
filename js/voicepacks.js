@@ -5,8 +5,8 @@ import { store } from './store.js';
 
 export const PACKS = {
   standard: { label: 'Standart', desc: 'Sade, resmi yönlendirme', pitch: 1.0, rate: 1.0 },
-  sapsik:   { label: 'Şapşik Kız 💅', desc: 'Cilveli, şakacı, biraz da azarlayan', pitch: 1.18, rate: 1.05 },
-  kanka:    { label: 'Kanka 😎', desc: 'Sokak ağzı, rahat, esprili', pitch: 0.92, rate: 1.08 },
+  sapsik:   { label: 'Şapşik Kız 💅', desc: 'Cilveli, şakacı, biraz da azarlayan', pitch: 1.12, rate: 1.05, voice: 'yelda' },
+  kanka:    { label: 'Kanka 😎', desc: 'Sokak ağzı, rahat, esprili (Cem sesiyle)', pitch: 0.9, rate: 1.08, voice: 'cem' },
 };
 
 export const currentPack = () => PACKS[store.settings().voicePack] ? store.settings().voicePack : 'standard';

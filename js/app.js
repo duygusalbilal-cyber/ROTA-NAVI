@@ -1290,7 +1290,10 @@ function renderPacks() {
     `<button class="pack ${k === cur ? 'active' : ''}" data-k="${k}"><span><b>${p.label}</b><small>${p.desc}</small></span><span class="play" data-play="${k}">▶</span></button>`).join('');
   $$('#packList .pack').forEach((b) => b.addEventListener('click', () => {
     store.setSetting('voicePack', b.dataset.k);
+    store.setSetting('voiceName', '');
+    voiceNav.refresh();
     renderPacks();
+    fillVoices();
     voiceNav.unlock();
     voiceNav.say(phrase('test'), { force: true, priority: true });
   }));
@@ -1308,7 +1311,7 @@ function fillVoices() {
   if (!voiceNav.isNatural()) {
     help.hidden = false;
     help.innerHTML = ios
-      ? '<b>Daha doğal, insan gibi ses için:</b> iPhone <b>Ayarlar › Erişilebilirlik › Seslendirilen İçerik › Sesler › Türkçe › Yelda</b> altından <b>Gelişmiş</b> (varsa <b>Üstün</b>) sürümü indirin. Sonra Safari’yi kapatıp açın ve buradan o sesi seçin.'
+      ? '<b>Daha doğal, insan gibi ses için:</b> iPhone <b>Ayarlar › Erişilebilirlik › Oku ve Seslendir › Sesler › Türkçe</b> altından <b>Yelda (Geliştirilmiş)</b> ve Kanka paketi için <b>Cem (Geliştirilmiş)</b> sesini indirin. (Eski iOS’ta menü adı “Seslendirilen İçerik”.) Sonra Safari’yi kapatıp açın ve buradan o sesi seçin.'
       : '<b>Daha doğal ses için:</b> Chrome veya Edge kullanın; “Google Türkçe” ya da “Microsoft … Online (Natural)” sesini buradan seçin.';
   } else help.hidden = true;
 }

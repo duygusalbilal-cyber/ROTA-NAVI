@@ -11,18 +11,24 @@ let lastText = '', lastAt = 0;
 let unlocked = false;
 
 // Doğal sesler önce: iOS'ta "Yelda (Gelişmiş/Üstün)", diğerlerinde Google/Microsoft neural
-const QUALITY = /premium|enhanced|gelişmiş|üstün|neural|natural|online|google/i;
+const QUALITY = /premium|enhanced|geliştirilmiş|gelişmiş|üstün|neural|natural|online|google/i;
 export function turkishVoices() {
   if (!('speechSynthesis' in window)) return [];
   return speechSynthesis.getVoices()
     .filter((v) => v.lang && v.lang.toLowerCase().replace('_', '-').startsWith('tr'))
     .sort((a, b) => QUALITY.test(b.name) - QUALITY.test(a.name));
 }
+// Paketin tercih ettiği ses: Şapşik → Yelda (kadın), Kanka → Cem (erkek)
 function pickVoice() {
   if (!('speechSynthesis' in window)) return;
   const list = turkishVoices();
   const want = store.settings().voiceName;
-  voice = (want && list.find((v) => v.name === want)) || list[0] || null;
+  const pref = PACKS[currentPack()].voice;
+  voice = (want && list.find((v) => v.name === want))
+    || (pref && list.find((v) => new RegExp(pref, 'i').test(v.name) && QUALITY.test(v.name)))
+    || (pref && list.find((v) => new RegExp(pref, 'i').test(v.name)))
+    || list.find((v) => /yelda/i.test(v.name) && QUALITY.test(v.name))
+    || list[0] || null;
 }
 
 export const voiceNav = {
@@ -60,8 +66,10 @@ export const voiceNav = {
     u.lang = 'tr-TR';
     if (voice) u.voice = voice;
     const pk = PACKS[currentPack()];
+    pickVoice();
     u.rate = (store.settings().voiceRate || 1) * pk.rate;
-    u.pitch = pk.pitch;
+    // Gerçek erkek ses (Cem) varsa sesi kalınlaştırmaya gerek yok
+    u.pitch = voice && /cem/i.test(voice.name) ? 1 : pk.pitch;
     u.volume = 1;
     speechSynthesis.speak(u);
   },
