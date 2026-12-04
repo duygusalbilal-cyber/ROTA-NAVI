@@ -1,6 +1,6 @@
 // Adres arama (Photon, yedek: Nominatim) ve ters geocoding (Nominatim)
 import { CONFIG } from './config.js';
-import { fetchJSON } from './util.js';
+import { fetchJSON, haversine } from './util.js';
 
 const TYPE_TR = {
   city: 'Şehir', town: 'İlçe', village: 'Köy', suburb: 'Mahalle', neighbourhood: 'Mahalle', quarter: 'Mahalle',
@@ -31,35 +31,92 @@ async function nominatimThrottle() {
   lastNominatim = Date.now();
 }
 
-export async function searchPlaces(q, near) {
+const norm = (t) => (t || '').toLocaleLowerCase('tr-TR')
+  .replace(/[çc]/g, 'c').replace(/[ğg]/g, 'g').replace(/[ıi]/g, 'i').replace(/[öo]/g, 'o').replace(/[şs]/g, 's').replace(/[üu]/g, 'u');
+
+async function photon(q, bias, bbox, limit = 10) {
+  let url = `${CONFIG.photon}?q=${encodeURIComponent(q)}&limit=${limit}`;
+  if (bias) url += `&lat=${bias.lat}&lon=${bias.lon}`;
+  if (bbox) url += `&bbox=${bbox.join(',')}`;
+  const data = await fetchJSON(url, {}, 8000);
+  return (data.features || []).map((f) => {
+    const lb = photonLabel(f.properties);
+    return { ...lb, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], cc: f.properties.countrycode, key: `${f.properties.osm_type}${f.properties.osm_id}` };
+  });
+}
+
+async function nominatim(q, near) {
+  await nominatimThrottle();
+  let url = `${CONFIG.nominatim}/search?format=jsonv2&q=${encodeURIComponent(q)}&limit=8&addressdetails=1&accept-language=tr&countrycodes=tr`;
+  if (near) url += `&viewbox=${near.lon - 0.7},${near.lat + 0.5},${near.lon + 0.7},${near.lat - 0.5}`;
+  const data = await fetchJSON(url, { headers: { Accept: 'application/json' } }, 10000);
+  return data.map((d) => ({
+    name: d.name || d.display_name.split(',')[0],
+    addr: d.display_name.split(',').slice(1, 4).join(',').trim(),
+    lat: +d.lat, lon: +d.lon, cc: 'TR',
+    type: TYPE_TR[d.type] || TYPE_TR[d.category] || '',
+    key: `${(d.osm_type || '')[0]?.toUpperCase()}${d.osm_id}`,
+  }));
+}
+
+// Arama: önce kullanıcının çevresi (~60 km), sonra Türkiye, en son dünya.
+// deep=true (Enter / Ara) ise Nominatim de denenir.
+export async function searchPlaces(q, near, { deep = false } = {}) {
   q = q.trim();
   if (q.length < 2) return [];
   const coord = parseCoords(q);
   if (coord) return [{ name: `${coord[0].toFixed(5)}, ${coord[1].toFixed(5)}`, addr: 'Koordinat', lat: coord[0], lon: coord[1], type: 'Koordinat' }];
 
   const bias = near || { lat: CONFIG.defaultCenter[0], lon: CONFIG.defaultCenter[1] };
-  try {
-    const url = `${CONFIG.photon}?q=${encodeURIComponent(q)}&limit=8&lat=${bias.lat}&lon=${bias.lon}&location_bias_scale=0.3`;
-    const data = await fetchJSON(url, {}, 8000);
-    const res = (data.features || []).map((f) => {
-      const lb = photonLabel(f.properties);
-      return { ...lb, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], cc: f.properties.countrycode };
-    });
-    // Türkiye sonuçlarını öne al
-    res.sort((a, b) => (b.cc === 'TR') - (a.cc === 'TR'));
-    if (res.length) return res;
-  } catch (e) {
-    console.warn('Photon hata, Nominatim deneniyor', e);
+  const localBox = near ? [near.lon - 0.7, near.lat - 0.5, near.lon + 0.7, near.lat + 0.5] : null;
+  const TR_BOX = [25.6, 35.8, 44.9, 42.2];
+
+  const jobs = [
+    localBox ? photon(q, bias, localBox, 10).catch(() => []) : Promise.resolve([]),
+    photon(q, bias, TR_BOX, 10).catch(() => []),
+    photon(q, bias, null, 6).catch(() => null),
+  ];
+  // Birden fazla kelime: en uzun kelimeyle de yerel ara ("Now Bomonti" → "Bomonti")
+  const words = q.split(/\s+/).filter((w) => w.length >= 3);
+  if (localBox && words.length > 1) {
+    const longest = [...words].sort((a, b) => b.length - a.length)[0];
+    jobs.push(photon(longest, bias, localBox, 6).then((r) => r.map((x) => ({ ...x, partial: true }))).catch(() => []));
   }
-  await nominatimThrottle();
-  const url = `${CONFIG.nominatim}/search?format=jsonv2&q=${encodeURIComponent(q)}&limit=8&addressdetails=1&accept-language=tr&countrycodes=tr`;
-  const data = await fetchJSON(url, { headers: { Accept: 'application/json' } }, 10000);
-  return data.map((d) => ({
-    name: d.name || d.display_name.split(',')[0],
-    addr: d.display_name.split(',').slice(1, 4).join(',').trim(),
-    lat: +d.lat, lon: +d.lon,
-    type: TYPE_TR[d.type] || TYPE_TR[d.category] || '',
-  }));
+  const [local, tr, world, partial = []] = await Promise.all(jobs);
+  let all = [...local, ...tr, ...partial, ...(world || [])];
+
+  if (deep || (!local.length && !tr.length)) {
+    try { all = [...(await nominatim(q, near)), ...all]; } catch {}
+  }
+  if (!all.length && world === null) throw new Error('Arama servisine ulaşılamadı');
+
+  // Tekilleştir
+  const seen = new Set();
+  all = all.filter((r) => {
+    const k = r.key || `${r.name}:${r.lat.toFixed(4)}:${r.lon.toFixed(4)}`;
+    const k2 = `${norm(r.name)}:${r.lat.toFixed(3)}:${r.lon.toFixed(3)}`;
+    if (seen.has(k) || seen.has(k2)) return false;
+    seen.add(k); seen.add(k2);
+    return true;
+  });
+
+  // Türkiye sonucu varsa yurt dışını gösterme
+  if (all.some((r) => r.cc === 'TR')) all = all.filter((r) => r.cc === 'TR' || !r.cc);
+
+  // Sırala: isim eşleşmesi + yakınlık
+  const qn = norm(q), toks = qn.split(/\s+/).filter(Boolean);
+  for (const r of all) {
+    const nn = norm(r.name) + ' ' + norm(r.addr);
+    const hits = toks.filter((t) => nn.includes(t)).length;
+    r.dist = haversine([bias.lat, bias.lon], [r.lat, r.lon]);
+    let score = hits / toks.length * 3;
+    if (norm(r.name).startsWith(toks[0])) score += 1;
+    if (r.partial) score -= 0.5;
+    score -= Math.log10(1 + r.dist / 1000) * (near ? 0.9 : 0.2); // yakın olan öne
+    r.score = score;
+  }
+  all.sort((a, b) => b.score - a.score);
+  return all.slice(0, 8);
 }
 
 export async function reverseGeocode(lat, lon) {

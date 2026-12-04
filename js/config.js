@@ -39,7 +39,13 @@ export const CONFIG = {
   nominatim: 'https://nominatim.openstreetmap.org',
 
   // --- Yakındaki yerler ---
-  overpass: 'https://overpass-api.de/api/interpreter',
+  // Biri meşgulse sıradakine geçilir
+  overpass: [
+    'https://overpass-api.de/api/interpreter',
+    'https://overpass.kumi.systems/api/interpreter',
+    'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+    'https://overpass.private.coffee/api/interpreter',
+  ],
 
   // --- Canlı trafik (isteğe bağlı) ---
   // TomTom ücretsiz geliştirici anahtarı: https://developer.tomtom.com

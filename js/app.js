@@ -267,15 +267,18 @@ let activeInput = null; // ana arama | from | to
 function setupSearch() {
   const inp = $('#searchInput');
   const box = $('#suggest');
-  const run = debounce(async (q, target) => {
+  let seq = 0;
+  const doSearch = async (q, target, deep = false) => {
     if (q.trim().length < 2) { renderSuggest(target, null); return; }
+    const id = ++seq;
     try {
-      const res = await searchPlaces(q, myPos() || centerPos());
-      if (activeInput === target) renderSuggest(target, res);
+      const res = await searchPlaces(q, myPos() || centerPos(), { deep });
+      if (id === seq && activeInput === target) renderSuggest(target, res);
     } catch (e) {
-      renderSuggest(target, [], navigator.onLine ? 'Arama servisine ulaşılamadı' : 'Çevrimdışısınız');
+      if (id === seq) renderSuggest(target, [], navigator.onLine ? 'Arama servisine ulaşılamadı' : 'Çevrimdışısınız');
     }
-  }, 350);
+  };
+  const run = debounce(doSearch, 400);
 
   inp.addEventListener('focus', () => { activeInput = 'main'; showQuickSuggest('main'); });
   inp.addEventListener('input', () => {
@@ -287,7 +290,14 @@ function setupSearch() {
     run(inp.value, 'main');
   });
   inp.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { const f = box.querySelector('.sg-item'); f?.click(); }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      // Ara tuşu: daha kapsamlı arama yapıp listeyi göster
+      box.hidden = false;
+      box.innerHTML = '<div class="sg-empty">Daha kapsamlı aranıyor…</div>';
+      inp.blur();
+      doSearch(inp.value, 'main', true);
+    }
     if (e.key === 'Escape') { box.hidden = true; inp.blur(); }
   });
   $('#btnClearSearch').addEventListener('click', () => {
@@ -310,7 +320,13 @@ function setupSearch() {
       b.hidden = false; b.innerHTML = '<div class="sg-empty">Aranıyor…</div>';
       run(el.value, which);
     });
-    el.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#odSuggest .sg-item')?.click(); });
+    el.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      $('#odSuggest').hidden = false;
+      $('#odSuggest').innerHTML = '<div class="sg-empty">Daha kapsamlı aranıyor…</div>';
+      doSearch(el.value, which, true);
+    });
   }
   $('#btnBrand').addEventListener('click', () => { clearRoute(); clearPlace(); clearPOI(); showView('explore', 'peek'); const p = myPos(); if (p) map.setView([p.lat, p.lon], 15); });
   $('#btnAvatar').addEventListener('click', () => showView('profile', 'full'));

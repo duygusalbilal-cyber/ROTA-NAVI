@@ -19,6 +19,39 @@ export const POI_CATS = [
 
 const cache = new Map();
 
+// Overpass isteği: meşgul (429/504) ya da zaman aşımında sıradaki sunucuya geç.
+// En son başarılı sunucu bir sonraki istekte ilk denenir.
+let good = 0;
+export async function overpass(query, timeoutMs = 20000) {
+  const list = CONFIG.overpass;
+  let lastErr;
+  for (let k = 0; k < list.length; k++) {
+    const i = (good + k) % list.length;
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const r = await fetch(list[i], {
+        method: 'POST',
+        body: 'data=' + encodeURIComponent(query),
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        signal: ctrl.signal,
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const d = await r.json();
+      if (d.remark && /runtime error|timed out|rate_limited/i.test(d.remark) && !(d.elements || []).length) throw new Error(d.remark);
+      good = i;
+      return d;
+    } catch (e) {
+      lastErr = e;
+    } finally {
+      clearTimeout(t);
+    }
+  }
+  const e = new Error('Yer sunucularının hepsi şu an meşgul. Birkaç saniye sonra tekrar deneyin.');
+  e.cause = lastErr;
+  throw e;
+}
+
 export async function findPOIs(catId, lat, lon, radius = 3000) {
   const cat = POI_CATS.find((c) => c.id === catId);
   if (!cat) return [];
@@ -26,21 +59,7 @@ export async function findPOIs(catId, lat, lon, radius = 3000) {
   if (cache.has(key)) return cache.get(key);
 
   const body = `[out:json][timeout:20];(${cat.q.map((q) => `${q}(around:${radius},${lat},${lon});`).join('')});out center tags 60;`;
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), 25000);
-  let data;
-  try {
-    const r = await fetch(CONFIG.overpass, {
-      method: 'POST',
-      body: 'data=' + encodeURIComponent(body),
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      signal: ctrl.signal,
-    });
-    if (!r.ok) throw new Error(r.status === 429 ? 'Sunucu yoğun, birkaç saniye sonra tekrar deneyin' : `HTTP ${r.status}`);
-    data = await r.json();
-  } finally {
-    clearTimeout(t);
-  }
+  const data = await overpass(body, 20000);
 
   const out = (data.elements || [])
     .map((e) => {
@@ -100,13 +119,7 @@ export async function speedLimitAt(lat, lon) {
   if (speedCache.key === key) return speedCache.val;
   const body = `[out:json][timeout:10];way(around:20,${lat},${lon})["highway"]["maxspeed"];out tags 3;`;
   try {
-    const r = await fetch(CONFIG.overpass, {
-      method: 'POST',
-      body: 'data=' + encodeURIComponent(body),
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    });
-    if (!r.ok) return null;
-    const d = await r.json();
+    const d = await overpass(body, 10000);
     const w = (d.elements || [])[0];
     let v = null;
     if (w) {
