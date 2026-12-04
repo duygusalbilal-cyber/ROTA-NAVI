@@ -43,7 +43,10 @@
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 15px; }
 button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
 input, select { font: inherit; color: inherit; }
-svg { width: 22px; height: 22px; display: block; }
+/* Arayüz simgeleri 22px; harita katmanlarının SVG'si (rota çizgisi, daireler) bu kuraldan muaf olmalı */
+svg:not(.leaflet-zoom-animated) { width: 22px; height: 22px; display: block; }
+.leaflet-pane > svg, .leaflet-overlay-pane svg { width: auto; height: auto; max-width: none; max-height: none; display: block; }
+.pin svg { width: 32px; height: 42px; }
 h2 { font-size: 21px; margin: 2px 0 6px; letter-spacing: -.01em; }
 .muted { color: var(--muted); margin: 0; }
 .small { font-size: 13px; }
