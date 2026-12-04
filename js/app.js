@@ -91,6 +91,8 @@ async function boot() {
   reportsSvc.subscribe((list) => { renderReports(list); navigator_.setReports(list); });
   auth.subscribe(() => { reportsSvc.start(); updateReportMode(); });
 
+  setupVoiceSearch();
+  setupInstallTip();
   handleUrlParams();
   registerSW();
   window.addEventListener('online', updateStatus);
@@ -124,9 +126,10 @@ function onFix(fix, err) {
   }
   updateStatus();
   if (S.sim) return; // simülasyonda gerçek konum işaretçiyi oynatmasın
-  updateUserMarker(fix.lat, fix.lon, fix.acc, fix.heading);
+  drawMe(fix);
   if (firstFix && !fix.manual) {
     firstFix = false;
+    $('#btnLocate').classList.add('following');
     if (!S.to && !S.place) map.setView([fix.lat, fix.lon], 15, { animate: true });
   }
   if (S.navigating && !S.sim) {
@@ -135,6 +138,13 @@ function onFix(fix, err) {
     map.panTo([fix.lat, fix.lon], { animate: true });
   }
 }
+
+function drawMe(fix) {
+  const moving = fix.heading != null && (fix.speed || 0) > 1.5;
+  const hd = moving ? fix.heading : geo.compass();
+  updateUserMarker(fix.lat, fix.lon, fix.acc, hd, S.navigating);
+}
+geo.onCompass(() => { const l = geo.last(); if (l && !S.sim) drawMe(l); });
 
 function myPos() {
   const l = geo.last();
@@ -156,7 +166,7 @@ function updateStatus() {
 
 // ------------------------------------------------------------------ alt sayfa
 const sheet = () => $('#sheet');
-function setSheet(state) { sheet().dataset.state = state; }
+function setSheet(state) { sheet().dataset.state = state; document.body.dataset.sheet = state; }
 function setupSheet() {
   const g = $('#grabber');
   let startY = 0, startT = 0, dragging = false, h = 0;
@@ -241,7 +251,8 @@ function setupSearch() {
     if (e.key === 'Escape') { box.hidden = true; inp.blur(); }
   });
   $('#btnClearSearch').addEventListener('click', () => {
-    inp.value = ''; $('#btnClearSearch').hidden = true; box.hidden = true; clearPlace(); clearPOI(); showView('explore', 'peek');
+    inp.value = ''; $('#btnClearSearch').hidden = true; box.hidden = true;
+    $('#btnMic').hidden = !(window.SpeechRecognition || window.webkitSpeechRecognition); clearPlace(); clearPOI(); showView('explore', 'peek');
   });
   document.addEventListener('pointerdown', (e) => {
     if (!e.target.closest('#topbar') && !e.target.closest('.od')) {
@@ -332,14 +343,19 @@ function setupMapEvents() {
   map.on('click', (e) => onMapTap(e.latlng));
   map.on('contextmenu', (e) => onMapTap(e.latlng, true)); // masaüstü sağ tık + mobil uzun basma
   map.on('popupclose', () => { popupClosedAt = Date.now(); });
+  map.on('moveend', () => { if (S.poiCat && userMoved && !S.navigating) $('#btnAreaSearch').hidden = false; userMoved = false; });
+  $('#btnAreaSearch').addEventListener('click', () => { $('#btnAreaSearch').hidden = true; if (S.poiCat) loadPOI(S.poiCat, centerPos()); });
   map.on('dragstart', () => {
+    userMoved = true;
     $('#btnLocate').classList.remove('following');
     if (S.navigating) { S.follow = false; $('#navRecenter').hidden = false; }
   });
 }
 let popupClosedAt = 0;
+let userMoved = false;
 
 let lastTap = 0;
+let tapHints = 0;
 async function onMapTap(ll, long = false) {
   if (!S.measure && Date.now() - lastTap < 400) return;
   lastTap = Date.now();
@@ -354,7 +370,14 @@ async function onMapTap(ll, long = false) {
     setEndpoint(which, p);
     return;
   }
-  if (!long && S.view === 'route' && S.routes.length) return; // rota ekranında yanlış dokunmaları yok say
+  if (!long) {
+    // Tek dokunuş: açık panelleri sadeleştir; menü için basılı tutulur
+    $('#suggest').hidden = true;
+    if (document.activeElement?.blur) document.activeElement.blur();
+    if (sheet().dataset.state === 'full') setSheet('half');
+    if (tapHints < 2 && S.view === 'explore') { tapHints++; toast('Bir noktayı seçmek için haritaya basılı tutun'); }
+    return;
+  }
   // Bağlam menüsü
   const popup = L.popup({ closeButton: false, autoPanPadding: [40, 120] })
     .setLatLng(ll)
@@ -396,6 +419,7 @@ async function onMapTap(ll, long = false) {
 function setupFabs() {
   $('#btnLocate').addEventListener('click', async () => {
     voiceNav.unlock();
+    geo.enableCompass();
     const l = geo.last();
     if (geo.status() === 'denied') {
       toast('Konum izni kapalı. Tarayıcı ayarlarından izin verin veya haritaya uzun basın.', 'err', 5000);
@@ -413,8 +437,6 @@ function setupFabs() {
   $('#btnZoomIn').addEventListener('click', () => map.zoomIn());
   $('#btnZoomOut').addEventListener('click', () => map.zoomOut());
   $('#btnLayers').addEventListener('click', openLayers);
-  $('#btnTraffic').addEventListener('click', toggleTraffic);
-  $('#btnMeasure').addEventListener('click', startMeasure);
 }
 
 function toggleTraffic() {
@@ -429,7 +451,7 @@ function toggleTraffic() {
   }
   S.trafficOn = !S.trafficOn;
   setTraffic(S.trafficOn);
-  $('#btnTraffic').classList.toggle('on', S.trafficOn);
+  $('#btnLayers').classList.toggle('on', S.trafficOn);
   toast(S.trafficOn ? 'Canlı trafik açık (TomTom)' : 'Trafik kapalı');
 }
 
@@ -445,14 +467,17 @@ function openLayers() {
     <div class="layer-grid">${opts.map(([k, l, bg]) => `<button class="layer-opt ${cur === k ? 'active' : ''}" data-k="${k}"><div class="prev" style="background:${bg}"></div>${l}</button>`).join('')}</div>
     <h3 class="sec-title">Katmanlar</h3>
     <label class="switch"><input type="checkbox" id="lyReports" ${map.hasLayer(reportLayer) ? 'checked' : ''}/><span></span>Topluluk bildirimleri</label>
-    <label class="switch"><input type="checkbox" id="lyTraffic" ${S.trafficOn ? 'checked' : ''} ${trafficAvailable() ? '' : 'disabled'}/><span></span>Canlı trafik ${trafficAvailable() ? '' : '<small class="muted">(veri bağlı değil)</small>'}</label>`);
+    <label class="switch"><input type="checkbox" id="lyTraffic" ${S.trafficOn ? 'checked' : ''}/><span></span>Canlı trafik ${trafficAvailable() ? '' : '<small class="muted">(veri bağlı değil)</small>'}</label>
+    <h3 class="sec-title">Araçlar</h3>
+    <button class="btn" id="lyMeasure" style="width:100%">📏 Mesafe ölç</button>`);
   $$('.layer-opt').forEach((b) => b.addEventListener('click', () => {
     store.setSetting('mapStyle', b.dataset.k);
     applyMapStyle();
     $$('.layer-opt').forEach((x) => x.classList.toggle('active', x === b));
   }));
   $('#lyReports').addEventListener('change', (e) => e.target.checked ? reportLayer.addTo(map) : map.removeLayer(reportLayer));
-  $('#lyTraffic').addEventListener('change', () => toggleTraffic());
+  $('#lyTraffic').addEventListener('change', (e) => { if (!trafficAvailable()) { e.target.checked = false; } toggleTraffic(); });
+  $('#lyMeasure').addEventListener('click', () => { closeModal(); startMeasure(); });
 }
 
 // ------------------------------------------------------------------ modal
@@ -483,6 +508,26 @@ function openPlace(p) {
   $('#placeLinks').innerHTML = links.join('');
   updateFavBtn();
   showView('place', 'half');
+  placeEta(p);
+}
+
+let etaReq = 0;
+async function placeEta(p) {
+  const id = ++etaReq;
+  const btn = $('#btnDirections');
+  btn.querySelector('.eta')?.remove();
+  const me = myPos();
+  if (!me || !navigator.onLine) return;
+  const d = haversine([me.lat, me.lon], [p.lat, p.lon]);
+  if (d < 30 || d > 1500000) return;
+  const mode = store.settings().mode === 'transit' ? 'car' : store.settings().mode;
+  try {
+    const { routes } = await getRoutes(me, p, mode, { ...store.settings(), noAlternatives: true });
+    if (id !== etaReq || S.place !== p) return;
+    const r = routes[0];
+    btn.insertAdjacentHTML('beforeend', `<span class="eta">· ${fmtDur(r.duration)}</span>`);
+    $('#placeDist').textContent = `${MODES[mode].icon} ${fmtDur(r.duration)} · ${fmtDist(r.distance)} yol · varış ${fmtClock(new Date(Date.now() + r.duration * 1000))}`;
+  } catch {}
 }
 function updateFavBtn() {
   if (!S.place) return;
@@ -721,6 +766,9 @@ async function startNavigation(simulated) {
   }
   S.navigating = true;
   S.follow = true;
+  geo.enableCompass();
+  $('#installTip').hidden = true;
+  $('#btnAreaSearch').hidden = true;
   document.body.classList.add('navigating');
   $('#navUI').hidden = false;
   $('#simBadge').hidden = !simulated;
@@ -755,7 +803,7 @@ function stopNavigation(arrived = false) {
   releaseWakeLock();
   if (navTrail) { map.removeLayer(navTrail); navTrail = null; }
   const l = geo.last();
-  if (l) updateUserMarker(l.lat, l.lon, l.acc, l.heading);
+  if (l) drawMe(l);
   if (arrived) { clearRoute(); showView('explore', 'peek'); }
   else { showView('route', 'half'); if (S.routes[0]) fitBounds(S.routes[0].coords); }
 }
@@ -777,7 +825,7 @@ function runSimulation(r) {
     const hd = bearingOf(lastPt, pt);
     lastPt = pt;
     const fix = { lat: pt[0], lon: pt[1], acc: 5, speed, heading: hd, t: Date.now(), sim: true };
-    updateUserMarker(fix.lat, fix.lon, 0, hd);
+    updateUserMarker(fix.lat, fix.lon, 0, hd, true);
     navigator_.feed(fix);
     if (along >= r.distance && S.navigating) navigator_.feed({ ...fix, lat: S.to.lat, lon: S.to.lon });
   }, 1000);
@@ -895,6 +943,7 @@ async function loadPOI(cat, at) {
   $$('#chips .chip').forEach((b) => b.classList.toggle('active', b.dataset.c === cat));
   const center = at || S.poiAt || (map.getZoom() >= 13 ? centerPos() : myPos() || centerPos());
   S.poiAt = null;
+  $('#btnAreaSearch').hidden = true;
   showView('poi', 'half');
   $('#poiTitle').textContent = `${c.emoji} ${c.label}`;
   $('#poiSub').textContent = 'Aranıyor…';
@@ -924,6 +973,7 @@ async function loadPOI(cat, at) {
 }
 function clearPOI() {
   S.poiCat = null;
+  $('#btnAreaSearch').hidden = true;
   poiLayer?.clearLayers();
   $$('#chips .chip').forEach((b) => b.classList.remove('active'));
 }
@@ -1144,7 +1194,7 @@ function startMeasure() {
   $('#measureBar').hidden = false;
   $('#measureTxt').textContent = 'Haritada noktalara dokunun';
   setSheet('peek');
-  $('#btnMeasure').classList.add('on');
+
 }
 function measureAdd(ll) {
   const m = S.measure;
@@ -1168,7 +1218,7 @@ $('#measureClose').addEventListener('click', () => {
   if (!S.measure) return;
   map.removeLayer(S.measure.layer); S.measure = null;
   $('#measureBar').hidden = true;
-  $('#btnMeasure').classList.remove('on');
+
 });
 
 // ------------------------------------------------------------------ yakıt hesaplama
@@ -1269,6 +1319,51 @@ function registerSW() {
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW kaydı başarısız', e));
   }
+}
+
+// ------------------------------------------------------------------ sesli arama
+function setupVoiceSearch() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return;
+  const btn = $('#btnMic');
+  btn.hidden = false;
+  let rec = null;
+  btn.addEventListener('click', () => {
+    if (rec) { rec.stop(); return; }
+    rec = new SR();
+    rec.lang = 'tr-TR';
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+    btn.classList.add('listening');
+    toast('Dinliyorum… gitmek istediğiniz yeri söyleyin');
+    const inp = $('#searchInput');
+    rec.onresult = (e) => {
+      const txt = [...e.results].map((r) => r[0].transcript).join('').replace(/\b(git|gitmek istiyorum|yol tarifi|navigasyon)\b/gi, '').trim();
+      inp.value = txt;
+      if (e.results[e.results.length - 1].isFinal) {
+        inp.dispatchEvent(new Event('input'));
+        inp.focus();
+      }
+    };
+    rec.onerror = (e) => { if (e.error === 'not-allowed') toast('Mikrofon izni verilmedi', 'err'); };
+    rec.onend = () => { btn.classList.remove('listening'); rec = null; };
+    try { rec.start(); } catch { btn.classList.remove('listening'); rec = null; }
+  });
+  $('#searchInput').addEventListener('input', () => { btn.hidden = !!$('#searchInput').value; });
+}
+
+// ------------------------------------------------------------------ iPhone tam ekran ipucu
+function setupInstallTip() {
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  let seen = false;
+  try { seen = localStorage.getItem('rotanavi.installTip') === '1'; } catch {}
+  if (!ios || standalone || seen) return;
+  setTimeout(() => { if (!S.navigating) $('#installTip').hidden = false; }, 4000);
+  $('#installClose').addEventListener('click', () => {
+    $('#installTip').hidden = true;
+    try { localStorage.setItem('rotanavi.installTip', '1'); } catch {}
+  });
 }
 
 // ------------------------------------------------------------------ çalıştır

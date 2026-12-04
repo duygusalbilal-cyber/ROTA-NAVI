@@ -69,9 +69,18 @@ export function setTraffic(on) {
   return true;
 }
 
-function userIcon(heading) {
-  const rot = heading == null || isNaN(heading) ? 0 : heading;
-  const arrow = heading == null || isNaN(heading) ? '' : `<div class="u-arrow" style="transform:rotate(${rot}deg)"></div>`;
+let lastIconKey = '';
+function userIcon(heading, nav) {
+  const has = heading != null && !isNaN(heading);
+  const rot = has ? Math.round(heading) : 0;
+  if (nav) {
+    return L.divIcon({
+      className: 'user-loc',
+      html: `<div class="u-wrap moving"><div class="u-nav" style="transform:rotate(${rot}deg)"><svg viewBox="0 0 32 36"><path d="M16 1 30 34 16 26 2 34z" fill="#2f7bff" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></svg></div></div>`,
+      iconSize: [44, 44], iconAnchor: [22, 22],
+    });
+  }
+  const arrow = has ? `<div class="u-arrow" style="transform:rotate(${rot}deg)"></div>` : '';
   return L.divIcon({
     className: 'user-loc',
     html: `<div class="u-wrap">${arrow}<div class="u-dot"></div><div class="u-pulse"></div></div>`,
@@ -80,15 +89,17 @@ function userIcon(heading) {
   });
 }
 
-export function updateUserMarker(lat, lon, accuracy, heading) {
+export function updateUserMarker(lat, lon, accuracy, heading, nav = false) {
   const ll = [lat, lon];
+  const key = `${nav}:${heading == null || isNaN(heading) ? 'x' : Math.round(heading / 4)}`;
   if (!userMarker) {
-    userMarker = L.marker(ll, { icon: userIcon(heading), zIndexOffset: 1000, interactive: false }).addTo(map);
+    userMarker = L.marker(ll, { icon: userIcon(heading, nav), zIndexOffset: 1000, interactive: false }).addTo(map);
     accuracyCircle = L.circle(ll, { radius: accuracy || 0, className: 'acc-circle', interactive: false }).addTo(map);
+    lastIconKey = key;
   } else {
     userMarker.setLatLng(ll);
-    userMarker.setIcon(userIcon(heading));
-    accuracyCircle.setLatLng(ll).setRadius(Math.min(accuracy || 0, 500));
+    if (key !== lastIconKey) { userMarker.setIcon(userIcon(heading, nav)); lastIconKey = key; }
+    accuracyCircle.setLatLng(ll).setRadius(nav ? 0 : Math.min(accuracy || 0, 500));
   }
 }
 

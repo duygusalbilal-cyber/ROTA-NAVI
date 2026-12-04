@@ -137,7 +137,7 @@ body.navigating .leaflet-bottom.leaflet-right { bottom: calc(var(--safe-b) + 120
   padding-bottom: calc(var(--tab-h) + var(--safe-b));
   border-radius: 26px 26px 0 0; border-bottom: 0;
   height: 88vh; height: 88dvh;
-  transform: translateY(calc(100% - var(--peek, 168px)));
+  transform: translateY(calc(100% - var(--tab-h) - var(--safe-b) - 132px));
   transition: transform .42s var(--ease);
   display: flex; flex-direction: column;
   will-change: transform;
@@ -295,8 +295,14 @@ body.navigating .leaflet-bottom.leaflet-right { bottom: calc(var(--safe-b) + 120
 .u-dot { position: absolute; left: 13px; top: 13px; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); border: 3px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.4); z-index: 2; }
 .u-pulse { position: absolute; left: 7px; top: 7px; width: 30px; height: 30px; border-radius: 50%; background: rgba(47,123,255,.35); animation: pulse 2s ease-out infinite; }
 @keyframes pulse { 0% { transform: scale(.6); opacity: 1; } 100% { transform: scale(1.8); opacity: 0; } }
-.u-arrow { position: absolute; inset: 0; z-index: 1; }
-.u-arrow::before { content: ""; position: absolute; left: 50%; top: -2px; transform: translateX(-50%); border: 9px solid transparent; border-bottom: 16px solid var(--accent); border-top: 0; filter: drop-shadow(0 1px 2px rgba(0,0,0,.4)); }
+.u-arrow { position: absolute; inset: 0; z-index: 1; transition: transform .3s; }
+.u-arrow::before { content: ""; position: absolute; left: 50%; bottom: 50%; width: 46px; height: 40px; transform: translateX(-50%);
+  background: radial-gradient(ellipse at 50% 100%, rgba(47,123,255,.6) 0%, rgba(47,123,255,.25) 45%, rgba(47,123,255,0) 75%);
+  clip-path: polygon(50% 100%, 4% 0, 96% 0); }
+.u-wrap.moving .u-dot { display: none; }
+.u-wrap.moving .u-pulse { display: none; }
+.u-nav { position: absolute; left: 6px; top: 4px; width: 32px; height: 36px; z-index: 3; filter: drop-shadow(0 2px 4px rgba(0,0,0,.45)); }
+.u-nav svg { width: 32px; height: 36px; }
 .acc-circle { fill: rgba(47,123,255,.12); stroke: rgba(47,123,255,.4); stroke-width: 1; }
 .pin { background: none; border: 0; filter: drop-shadow(0 4px 6px rgba(0,0,0,.35)); }
 .pin-start path { fill: var(--ok); }
@@ -408,3 +414,28 @@ body.navigating .toast { bottom: calc(var(--safe-b) + 110px); }
   .report-grid { grid-template-columns: repeat(3, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* ---------- Kullanılabilirlik eklemeleri ---------- */
+#btnMic.listening { color: #fff; background: var(--danger); animation: micPulse 1.2s ease-in-out infinite; }
+@keyframes micPulse { 50% { box-shadow: 0 0 0 8px rgba(255,77,94,.2); } }
+.area-search {
+  position: fixed; z-index: 22; left: 50%; transform: translateX(-50%);
+  top: calc(var(--safe-t) + 124px); height: 40px; padding: 0 16px; border-radius: 999px;
+  font-weight: 700; font-size: 14px; color: var(--accent); animation: fadeUp .25s var(--ease);
+}
+.install-tip {
+  position: fixed; z-index: 60; left: 12px; right: 12px; bottom: calc(var(--tab-h) + var(--safe-b) + 146px);
+  display: flex; gap: 10px; align-items: flex-start; padding: 12px 8px 12px 14px; border-radius: 16px; font-size: 14px; line-height: 1.4;
+  animation: fadeUp .35s var(--ease);
+}
+.install-tip > div { flex: 1; }
+.btn .eta { font-weight: 800; opacity: .9; }
+.hint { font-size: 12px; color: var(--muted); text-align: center; margin: 10px 0 0; }
+@media (min-width: 900px) {
+  .area-search { left: calc(50% + 250px); top: 20px; }
+  .install-tip { display: none !important; }
+}
+@media (max-width: 899px) {
+  body[data-sheet="half"] .fab-col, body[data-sheet="full"] .fab-col,
+  body[data-sheet="half"] .install-tip, body[data-sheet="full"] .install-tip { opacity: 0; pointer-events: none; }
+}

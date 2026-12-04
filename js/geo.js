@@ -4,7 +4,9 @@ import { haversine, bearing } from './util.js';
 let watchId = null;
 let last = null;      // son konum {lat,lon,acc,speed,heading,t}
 const subs = new Set();
-let status = 'idle';  // idle | waiting | ok | denied | unavailable
+let status = 'idle';
+let compass = null, compassOn = false, compassAt = 0;
+const compassSubs = new Set();  // idle | waiting | ok | denied | unavailable
 
 export const geo = {
   last: () => last,
@@ -41,6 +43,34 @@ export const geo = {
     return true;
   },
 
+  // Pusula (telefon yönü) — iOS'ta kullanıcı dokunuşuyla izin istenir
+  async enableCompass() {
+    if (compassOn || typeof DeviceOrientationEvent === 'undefined') return compassOn;
+    try {
+      if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+        const r = await DeviceOrientationEvent.requestPermission();
+        if (r !== 'granted') return false;
+      }
+    } catch { return false; }
+    const h = (e) => {
+      let c = null;
+      if (e.webkitCompassHeading != null) c = e.webkitCompassHeading;
+      else if (e.absolute && e.alpha != null) c = (360 - e.alpha) % 360;
+      if (c == null) return;
+      const now = Date.now();
+      if (now - compassAt < 150) return;
+      compassAt = now;
+      compass = c;
+      compassSubs.forEach((f) => f(c));
+    };
+    window.addEventListener('deviceorientationabsolute', h, true);
+    window.addEventListener('deviceorientation', h, true);
+    compassOn = true;
+    return true;
+  },
+  compass: () => compass,
+  onCompass(f) { compassSubs.add(f); return () => compassSubs.delete(f); },
+
   stop() {
     if (watchId != null) navigator.geolocation.clearWatch(watchId);
     watchId = null;
@@ -56,8 +86,9 @@ function handle(p) {
     const d = haversine([last.lat, last.lon], [lat, lon]);
     const dt = (t - last.t) / 1000;
     if (spd == null && dt > 0.5 && dt < 30) spd = d / dt;
-    if (hdg == null && d > 4) hdg = bearing([last.lat, last.lon], [lat, lon]);
-    if (hdg == null) hdg = last.heading;
+    // GPS titremesinden sahte yön üretme: yalnızca gerçekten hareket ederken
+    if (hdg == null && d > 8 && (spd || 0) > 1.5) hdg = bearing([last.lat, last.lon], [lat, lon]);
+    if (hdg == null && (spd || 0) > 1.5) hdg = last.heading;
   }
   last = { lat, lon, acc, speed: spd, heading: hdg, t };
   status = 'ok';
