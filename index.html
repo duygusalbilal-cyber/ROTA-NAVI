@@ -14,7 +14,7 @@
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" crossorigin="anonymous" />
-  <link rel="stylesheet" href="css/style.css?v=140" />
+  <link rel="stylesheet" href="css/style.css?v=150" />
 </head>
 <body>
   <div id="map" aria-label="Harita"></div>
@@ -187,6 +187,9 @@
           <button data-v="auto">Otomatik</button><button data-v="dark">Koyu</button><button data-v="light">Açık</button>
         </div>
         <h3 class="sec-title">Sesli asistan</h3>
+        <div class="packs" id="packList"></div>
+        <div class="row-field"><label for="setVoiceName">Ses</label><select id="setVoiceName"></select></div>
+        <div class="notice" id="voiceHelp" hidden></div>
         <label class="switch"><input type="checkbox" id="setVoice" /><span></span>Sesli yönlendirme</label>
         <label class="switch"><input type="checkbox" id="setSpeedWarn" /><span></span>Hız sınırı uyarısı</label>
         <label class="switch"><input type="checkbox" id="setArrive" /><span></span>Varışa yaklaşınca bildirim</label>
@@ -277,7 +280,7 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" crossorigin="anonymous"></script>
-  <script type="module" src="js/app.js?v=140"></script>
+  <script type="module" src="js/app.js?v=150"></script>
   <noscript>ROTA NAVİ için JavaScript gerekli.</noscript>
 </body>
 </html>

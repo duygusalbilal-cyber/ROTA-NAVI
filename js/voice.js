@@ -4,23 +4,33 @@
 // kesintiyi önlemek için yalnızca kısa ve gerekli komutlar okunur, aynı komut
 // tekrar edilmez ve eski komutlar kuyrukta bekletilmez.
 import { store } from './store.js';
+import { PACKS, currentPack } from './voicepacks.js';
 
 let voice = null;
 let lastText = '', lastAt = 0;
 let unlocked = false;
 
+// Doğal sesler önce: iOS'ta "Yelda (Gelişmiş/Üstün)", diğerlerinde Google/Microsoft neural
+const QUALITY = /premium|enhanced|gelişmiş|üstün|neural|natural|online|google/i;
+export function turkishVoices() {
+  if (!('speechSynthesis' in window)) return [];
+  return speechSynthesis.getVoices()
+    .filter((v) => v.lang && v.lang.toLowerCase().replace('_', '-').startsWith('tr'))
+    .sort((a, b) => QUALITY.test(b.name) - QUALITY.test(a.name));
+}
 function pickVoice() {
   if (!('speechSynthesis' in window)) return;
-  const vs = speechSynthesis.getVoices();
-  voice = vs.find((v) => v.lang === 'tr-TR' && /premium|enhanced|yelda|google/i.test(v.name))
-       || vs.find((v) => v.lang === 'tr-TR')
-       || vs.find((v) => v.lang && v.lang.toLowerCase().startsWith('tr'))
-       || null;
+  const list = turkishVoices();
+  const want = store.settings().voiceName;
+  voice = (want && list.find((v) => v.name === want)) || list[0] || null;
 }
 
 export const voiceNav = {
   supported: () => 'speechSynthesis' in window,
   hasTurkish: () => !!voice,
+  voiceName: () => voice?.name || '',
+  isNatural: () => !!voice && QUALITY.test(voice.name),
+  refresh: () => pickVoice(),
 
   init() {
     if (!voiceNav.supported()) return;
@@ -49,8 +59,9 @@ export const voiceNav = {
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'tr-TR';
     if (voice) u.voice = voice;
-    u.rate = store.settings().voiceRate || 1;
-    u.pitch = 1;
+    const pk = PACKS[currentPack()];
+    u.rate = (store.settings().voiceRate || 1) * pk.rate;
+    u.pitch = pk.pitch;
     u.volume = 1;
     speechSynthesis.speak(u);
   },

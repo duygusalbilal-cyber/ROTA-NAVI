@@ -7,7 +7,8 @@ import { geo } from './geo.js';
 import { searchPlaces, reverseGeocode } from './search.js';
 import { getRoutes, MODES, transitLink } from './routing.js';
 import { instructionText, maneuverIcon } from './instructions.js';
-import { voiceNav } from './voice.js';
+import { voiceNav, turkishVoices } from './voice.js';
+import { PACKS, phrase } from './voicepacks.js';
 import { POI_CATS, findPOIs } from './poi.js';
 import { Navigator } from './nav.js';
 import { auth } from './auth.js';
@@ -1196,7 +1197,17 @@ function setupProfile() {
   $('#setRate').addEventListener('change', (e) => store.setSetting('voiceRate', +e.target.value));
   $('#setCons').addEventListener('change', (e) => { store.setSetting('fuelConsumption', Math.max(1, +e.target.value || 7)); if (S.routes.length) renderRouteList(); });
   $('#setPrice').addEventListener('change', (e) => { store.setSetting('fuelPrice', Math.max(1, +e.target.value || 45)); if (S.routes.length) renderRouteList(); });
-  $('#btnTestVoice').addEventListener('click', () => { voiceNav.unlock(); voiceNav.say('500 metre sonra sağa dönün.', { force: true, priority: true }); });
+  $('#btnTestVoice').addEventListener('click', () => { voiceNav.unlock(); voiceNav.say(phrase('test'), { force: true, priority: true }); });
+  renderPacks();
+  fillVoices();
+  if ('speechSynthesis' in window) speechSynthesis.addEventListener?.('voiceschanged', fillVoices);
+  $('#setVoiceName').addEventListener('change', (e) => {
+    store.setSetting('voiceName', e.target.value);
+    voiceNav.refresh();
+    voiceNav.unlock();
+    voiceNav.say(phrase('test'), { force: true, priority: true });
+    fillVoices();
+  });
   const vinfo = () => {
     $('#voiceInfo').textContent = !voiceNav.supported() ? 'Bu tarayıcı sesli okumayı desteklemiyor.'
       : voiceNav.hasTurkish() ? 'Türkçe ses bulundu.' : 'Cihazda Türkçe ses bulunamadı; varsayılan ses kullanılacak. (Ayarlar › Erişilebilirlik › Seslendirme’den Türkçe ses indirebilirsiniz.)';
@@ -1271,6 +1282,35 @@ function authError(e) {
     'auth/network-request-failed': 'Ağ hatası',
   };
   return m[e.code] || e.message || 'Giriş hatası';
+}
+
+function renderPacks() {
+  const cur = store.settings().voicePack || 'standard';
+  $('#packList').innerHTML = Object.entries(PACKS).map(([k, p]) =>
+    `<button class="pack ${k === cur ? 'active' : ''}" data-k="${k}"><span><b>${p.label}</b><small>${p.desc}</small></span><span class="play" data-play="${k}">▶</span></button>`).join('');
+  $$('#packList .pack').forEach((b) => b.addEventListener('click', () => {
+    store.setSetting('voicePack', b.dataset.k);
+    renderPacks();
+    voiceNav.unlock();
+    voiceNav.say(phrase('test'), { force: true, priority: true });
+  }));
+}
+
+function fillVoices() {
+  const list = turkishVoices();
+  const sel = $('#setVoiceName');
+  const cur = voiceNav.voiceName();
+  sel.innerHTML = list.length
+    ? list.map((v) => `<option value="${esc(v.name)}" ${v.name === cur ? 'selected' : ''}>${esc(v.name)}</option>`).join('')
+    : '<option value="">Türkçe ses yok</option>';
+  const help = $('#voiceHelp');
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  if (!voiceNav.isNatural()) {
+    help.hidden = false;
+    help.innerHTML = ios
+      ? '<b>Daha doğal, insan gibi ses için:</b> iPhone <b>Ayarlar › Erişilebilirlik › Seslendirilen İçerik › Sesler › Türkçe › Yelda</b> altından <b>Gelişmiş</b> (varsa <b>Üstün</b>) sürümü indirin. Sonra Safari’yi kapatıp açın ve buradan o sesi seçin.'
+      : '<b>Daha doğal ses için:</b> Chrome veya Edge kullanın; “Google Türkçe” ya da “Microsoft … Online (Natural)” sesini buradan seçin.';
+  } else help.hidden = true;
 }
 
 // ------------------------------------------------------------------ mesafe ölçme

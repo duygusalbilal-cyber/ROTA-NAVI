@@ -449,3 +449,10 @@ body.navigating .toast { bottom: calc(var(--safe-b) + 110px); }
 body[data-sheet="half"] .drive-speed, body[data-sheet="full"] .drive-speed { opacity: 0; }
 @media (min-width: 900px) { .drive-speed { left: auto; right: 80px; bottom: 34px; } }
 .sim-badge.tunnel { background: #334155; color: #fff; }
+.packs { display: grid; gap: 8px; margin-bottom: 8px; }
+.pack { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: var(--card); border: 2px solid transparent; text-align: left; }
+.pack.active { border-color: var(--accent); background: var(--card-h); }
+.pack b { display: block; font-size: 15px; }
+.pack small { color: var(--muted); font-size: 12px; }
+.pack .play { margin-left: auto; width: 36px; height: 36px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; flex: none; font-size: 14px; }
+.row-field select { max-width: 60%; height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); padding: 0 10px; color: var(--text); }

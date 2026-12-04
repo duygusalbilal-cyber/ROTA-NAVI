@@ -2,7 +2,7 @@
 // sesli komutlar, rotadan sapma ile yeniden rota, varış ve hız sınırı uyarıları.
 import { CONFIG } from './config.js';
 import { haversine, nearestOnSegment } from './util.js';
-import { spokenText } from './instructions.js';
+import { phrase } from './voicepacks.js';
 import { voiceNav } from './voice.js';
 import { speedLimitAt } from './poi.js';
 import { REPORT_TYPES } from './reports.js';
@@ -42,7 +42,7 @@ export class Navigator {
     const first = route.steps[0];
     const second = route.steps[1];
     if (first && second) {
-      voiceNav.say(`Navigasyon başladı. ${spokenText(second, second.along)}`, { priority: true });
+      voiceNav.say(phrase('start', { step: second, dist: second.along }), { priority: true });
       // Başlangıçta okunan mesafeden büyük eşikleri tekrar okuma
       this.announced.set(1, new Set(this.thresholds.filter((x) => x >= second.along * 0.8)));
     }
@@ -128,7 +128,7 @@ export class Navigator {
     // --- Varış ---
     if (toDest < CONFIG.nav.arriveMeters || (remaining < CONFIG.nav.arriveMeters && best.d < 60)) {
       this.arrived = true;
-      voiceNav.say('Varış noktanıza ulaştınız.', { priority: true, force: false });
+      voiceNav.say(phrase('arrive'), { priority: true });
       this.onArrive?.();
       return;
     }
@@ -143,7 +143,7 @@ export class Navigator {
       this.offCount++;
       if (this.offCount >= CONFIG.nav.offRouteFixes && !this.rerouting) {
         this.rerouting = true;
-        voiceNav.say('Rotadan çıktınız. Yeni rota hesaplanıyor.', { priority: true });
+        voiceNav.say(phrase('reroute'), { priority: true });
         this.onReroute?.(fix);
       }
     } else {
@@ -166,10 +166,9 @@ export class Navigator {
           this.thresholds.filter((x) => x >= th).forEach((x) => done.add(x));
           const stepLen = next.along - (r.steps[nextIdx - 1]?.along || 0);
           if (th === this.thresholds[0] && stepLen < th * 0.6) break; // kısa adımda uzak uyarıyı atla
-          let txt = spokenText(next, th === this.thresholds[this.thresholds.length - 1] ? 0 : distToNext);
-          if (after && th === this.thresholds[this.thresholds.length - 1] && after.along - next.along < 120 && after.maneuver.type !== 'arrive') {
-            txt += ' Ardından ' + spokenText(after, 0).toLowerCase();
-          }
+          const isLast = th === this.thresholds[this.thresholds.length - 1];
+          const withThen = after && isLast && after.along - next.along < 120 && after.maneuver.type !== 'arrive';
+          const txt = phrase('turn', { step: next, dist: isLast ? 0 : distToNext, then: withThen ? after : null });
           voiceNav.say(txt);
           break;
         }
@@ -189,7 +188,7 @@ export class Navigator {
       overSpeed = true;
       if (store.settings().speedWarn && Date.now() - this.overSpeedAt > 60000) {
         this.overSpeedAt = Date.now();
-        voiceNav.say('Hız sınırını aştınız.');
+        voiceNav.say(phrase('overspeed'));
       }
     }
 
@@ -210,7 +209,7 @@ export class Navigator {
         const t = REPORT_TYPES[rep.type];
         if (t) {
           alert = `${t.emoji} İleride ${t.label.toLowerCase()} bildirildi`;
-          voiceNav.say(`Dikkat, ileride ${t.label.toLowerCase()} bildirildi.`);
+          voiceNav.say(phrase('report', { label: t.label.toLowerCase() }));
         }
       }
     }

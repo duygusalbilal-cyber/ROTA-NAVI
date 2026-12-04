@@ -14,6 +14,8 @@ const DEFAULTS = {
     mapStyle: 'auto',       // auto | standard | night | satellite
     voice: true,
     voiceRate: 1.0,
+    voicePack: 'standard',
+    voiceName: '',
     mode: 'car',            // car | moto | bike | foot | transit
     avoidTolls: false,
     avoidMotorways: false,
